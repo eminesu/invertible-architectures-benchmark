@@ -109,6 +109,40 @@ def timed_sampling(sample_fn, y_star, n, n_warmup=3):
     return _to_numpy(x), time.perf_counter() - t0
 
 
+_SHA256 = {}
+
+
+def gt_sha256(benchmark, y_star, gt_options=None, prior_params=None):
+    """sha256 of the ground-truth cache file that ground_truth_posterior() reads for these
+    arguments (same path logic), or None if there is no such file. Recorded in every result json,
+    so a result says which ground truth it was scored against."""
+    import hashlib
+    from metrics import ground_truth as G
+    opts = dict(gt_options or {})
+    n_gt, seed = opts.get('n_gt', G.N_GT), opts.get('seed', G.GT_SEED)
+    problem = get_model(benchmark)
+    if hasattr(problem, 'ground_truth'):  # FR3: robot_ik cache
+        from robot_ik.ground_truth import cache_path
+        path = cache_path(problem.task, np.asarray(y_star, dtype=np.float64), n_gt, seed)
+    else:
+        if prior_params is not None and np.array_equal(np.ravel(prior_params), PRIOR_PARAMS[benchmark]['default']):
+            prior_params = None
+        sigma = G.GT_SIGMA[benchmark] if opts.get('sigma') is None else opts['sigma']
+        max_proposals = G.GT_MAX_PROPOSALS[benchmark] if opts.get('max_proposals') is None else opts['max_proposals']
+        path = G._cache_path(benchmark, y_star, n_gt, sigma, seed, max_proposals, prior_params)
+    path = Path(path)
+    if not path.exists():
+        return None
+    key = (str(path.resolve()), path.stat().st_size, path.stat().st_mtime_ns)
+    if key not in _SHA256:
+        h = hashlib.sha256()
+        with open(path, 'rb') as f:
+            for block in iter(lambda: f.read(1 << 20), b''):
+                h.update(block)
+        _SHA256[key] = h.hexdigest()
+    return _SHA256[key]
+
+
 def summarize(values):
     v = np.asarray(values, dtype=np.float64)
     v = v[np.isfinite(v)]
@@ -164,6 +198,7 @@ def evaluate(sample_fn, benchmark, name, n_samples=N_SAMPLES, out_dir=RESULTS_DI
         'evaluation_scope': 'full' if n_conditions is None and n_samples == N_SAMPLES and not gt_options else 'pilot',
         'gt_options': gt_options,
         **({'split': split} if split != 'test' else {}),
+        'gt_sha256': gt_sha256(benchmark, y_star, gt_options, prior_params),
         **task_summary,
     }
     if prior_params is not None:

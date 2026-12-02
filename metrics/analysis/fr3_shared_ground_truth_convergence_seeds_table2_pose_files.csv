@@ -1,0 +1,5 @@
+file,set,poses,sha256
+metrics/conditions/fr3_6d_val.npz,fr3_6d val,200,04b935c2cf2b4de1e0f1bd31c2f2dbb93b9d3e766f90ec9391c621de277bbc29
+metrics/conditions/fr3_6d.npz,fr3_6d test,1000,9395dba83474953a633aab2cecce39ecf47e34738f30247965910de41b7dabc4
+metrics/conditions/fr3_5d_val.npz,fr3_5d val,200,bd1041978aed1256b9b0f33679463dee268963da741f917c7eaa0a42bea2f973
+metrics/conditions/fr3_5d.npz,fr3_5d test,1000,fe16db5884967db603ab892f1497eee72407fcfbb2c1fc7a7eba2714ec5b8cd8

@@ -1,0 +1,9 @@
+model,run,n_train,n_val,model_seed,train_data_seed,val_data_seed,seed_source,alpha,n_params,epochs,batch_size,notes
+"FMPE α = 1, 3M",fr3_6d_fmpe_s0,1000000,20000,0,10000,20000,train_fmpe.py: 10000/20000 + seed,1.0,2997335,50,1000,
+"FMPE α = 0, 3M",fr3_6d_fmpe_a0_s0,1000000,20000,0,10000,20000,train_fmpe.py: 10000/20000 + seed,0.0,2997335,50,1000,
+"FMPE α = 1, 1M",fr3_6d_fmpe_p1000000_s0,1000000,20000,0,10000,20000,train_fmpe.py: 10000/20000 + seed,1.0,993723,50,1000,
+cFMPE,fr3_6d_cfmpe_s0,1000000,20000,0,10000,20000,config.json data_seeds,1.0,2988817,50,1000,"width-conditioned prior family, widths in [0.5, 1.0], nominal fraction 0.25 (audited: 25.07% nominal rows); trained on NVIDIA GeForce GTX 1650 Ti"
+"FMPE α = 1, 3M",fr3_5d_fmpe_s0,1000000,20000,0,10000,20000,train_fmpe.py: 10000/20000 + seed,1.0,2995847,50,1000,
+"FMPE α = 0, 3M",fr3_5d_fmpe_a0_s0,1000000,20000,0,10000,20000,train_fmpe.py: 10000/20000 + seed,0.0,2995847,50,1000,
+"FMPE α = 1, 1M",fr3_5d_fmpe_p1000000_s0,1000000,20000,0,10000,20000,train_fmpe.py: 10000/20000 + seed,1.0,999787,50,1000,
+cFMPE,fr3_5d_cfmpe_s0,1000000,20000,0,10000,20000,config.json data_seeds,1.0,2999319,50,1000,"width-conditioned prior family, widths in [0.5, 1.0], nominal fraction 0.25 (audited: 25.07% nominal rows); trained on NVIDIA GeForce GTX 1650 Ti"
