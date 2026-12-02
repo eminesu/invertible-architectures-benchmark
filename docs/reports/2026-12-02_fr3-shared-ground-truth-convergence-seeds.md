@@ -174,12 +174,15 @@ CSV: `metrics/analysis/fr3_shared_ground_truth_convergence_seeds_table{1..6}_*.c
 Stage 2 (FMPE α = 0 3M, FMPE α = 1 1M and cFMPE, and the fr3_5d task) follows after your go. This
 section covers only the headline model on fr3_6d, so Part B is not finished.
 
-**Answer: the chosen length is 200 epochs, and it may still not be converged.** Every step tried was a
-clear gain on validation: 75 over 50, 100 over 75, 150 over 100 and 200 over 150. Per your instruction,
-nothing longer than 200 was trained. No length shows overfitting: each run's lowest validation loss is at
-its last epoch, and each longer run is better than every shorter one. The validation − training loss gap
-does widen with length, from 0.022 at 50 epochs to 0.044 at 100 and 0.051 at 200. An earlier version of this section chose 100 epochs, before the
-150- and 200-epoch runs existed.
+**Answer: the chosen length is 300 epochs, and it may still not be converged.** Every step tried was a
+clear gain on validation: 75 over 50, 100 over 75, 150 over 100, 200 over 150 and 300 over 200. Per your
+instruction, nothing longer than 300 was trained.
+
+No length shows overfitting. Each run's lowest validation loss is at its last epoch, and each longer run is
+better than every shorter one. The gap between validation and training loss does widen with length: 0.022
+at 50 epochs, 0.044 at 100, 0.051 at 200 and 0.058 at 300.
+
+Earlier versions of this section chose 100 and then 200 epochs, before the longer runs existed.
 
 **How convergence is judged.** Part B keeps the cosine schedule, which the schedule test
 (`docs/reports/2026-12-02_fr3-fmpe-lr-schedule-test.md`) found clearly better than a constant learning rate
@@ -199,7 +202,7 @@ The log-log slopes below are support only. Each slope is the relative speed of a
 schedule, not a measure of convergence.
 
 **Setup.**
-- The new runs are `fr3_6d_fmpe_e{75,100,150,200}_s0`, trained by `experiments/run_fr3_partb.sh` with the
+- The new runs are `fr3_6d_fmpe_e{75,100,150,200,300}_s0`, trained by `experiments/run_fr3_partb.sh` with the
   default cosine schedule.
 - Each run's `config.json` differs from `experiments/runs/fr3_6d_fmpe_s0/config.json` only in `epochs` and
   `run_name`. The data seeds (10000 / 20000) and the initialisation are the same, so the first epochs
@@ -231,12 +234,14 @@ limits.
 | 100 | 893 s | 3.231 / 3.275 | 0.044 | 100 | −0.140 (60–100) | 0.01662 / 0.00666 | 0.00154 | 3.353 / 9.675 | 0.804 / 2.597 | 0.0422 | 0.9063 | 0.0605 | 0.990 | 1 | **−8.2%** | **−10.4%** | clear gain (vs 75) | none |
 | 150 | 1286 s | 3.193 / 3.240 | 0.047 | 150 | −0.135 (90–150) | 0.01475 / 0.00572 | 0.00139 | 2.924 / 8.164 | 0.695 / 2.142 | 0.0573 | 0.9274 | 0.0527 | 0.992 | 1 | **−11.2%** | **−12.8%** | clear gain (vs 100) | none |
 | 200 | 1741 s | 3.170 / 3.221 | 0.051 | 200 | −0.129 (120–200) | 0.01381 / 0.00513 | 0.00087 | 2.691 / 7.510 | 0.630 / 1.915 | 0.0736 | 0.9366 | 0.0492 | 0.993 | 0 | **−6.4%** | −8.0% | clear gain (vs 150) | none |
+| 300 | 2613 s | 3.144 / 3.201 | 0.058 | 300 | −0.121 (180–300) | 0.01282 / 0.00497 | 0.00068 | 2.326 / 6.584 | 0.545 / 1.691 | 0.1061 | 0.9468 | 0.0435 | 0.992 | 0 | **−7.1%** | **−13.6%** | clear gain (vs 200) | none |
 | 100 vs 50 | – | – | – | – | – | – | – | – | – | – | – | – | – | – | −19.3% | −25.0% | clear gain | – |
 | 200 vs 100 | – | – | – | – | – | – | – | – | – | – | – | – | – | – | −17.0% | −19.8% | clear gain | – |
+| 300 vs 50 | – | – | – | – | – | – | – | – | – | – | – | – | – | – | −37.7% | −48.0% | clear gain | – |
 
-- **Train times.** The times for 75 to 200 epochs are RTX 3060 Laptop times with the GPU not shared: no
+- **Train times.** The times for 75 to 300 epochs are RTX 3060 Laptop times with the GPU not shared: no
   other compute process was running and the jobs ran one at a time. They include the provisional
-  re-simulation at the end of `train_fmpe.py`, and come to about 8.7–9.3 s per epoch.
+  re-simulation at the end of `train_fmpe.py`, and come to about 8.6–9.3 s per epoch.
 - ¹ The 50-epoch time comes from the committed `summary.json`. It is not known whether that run had the
   GPU to itself, and its first epoch took 20 s against about 9 s here, so its time is not comparable.
 - **Overfitting check.** A run is flagged when its lowest validation loss is not at its last epoch, or when
@@ -244,49 +249,60 @@ limits.
   No length is flagged. Every run reaches its lowest validation loss at its last epoch, and every longer
   run beats every shorter one. The losses are comparable because all runs share the model and the
   objective. The gap between validation and training loss widens with length, from 0.022 at 50 epochs to
-  0.044 at 100 and 0.051 at 200, so the model fits the training data increasingly more closely than the
+  0.044 at 100, 0.051 at 200 and 0.058 at 300, so the model fits the training data increasingly more closely than the
   held-out data. The validation loss still falls at every length, so this is not overfitting yet.
-- **Every metric improves at every step.** No validation metric gets worse from any length to the next.
+- **Every metric improves at every step, with one exception.** The median coverage dips by 0.001 from
+  200 to 300 epochs (0.993 → 0.992), which is exactly its B1 noise.
 - **The 200 vs 150 step.** Only Err_post clears its bar here (−6.4% against 5%). The median position error
   falls 8.0%, which is below 10% but far beyond its noise.
+- **The 300 vs 200 step**, checked in the order you set:
+  1. *Problems:* none. Train and val losses are finite at every epoch. The largest rise between
+     consecutive epochs is +0.020 in train loss and +0.043 in val loss (at epoch 35), much like the 200-epoch
+     run (+0.016 / +0.040). Redrawn samples: 0. Joint-limit violation falls by 0.57 percentage points. Both
+     metrics move the same way, so the result is not mixed.
+  2. *Overfitting:* none. The lowest val loss is at epoch 300, and 300 is not worse than 200 on any
+     validation metric beyond noise. The median coverage moves by −0.001, which equals its B1 noise.
+  3. *Clear gain:* Err_post falls 7.1% (noise 2.1%) and the median position error 13.6% (noise 0.22%).
 - **Gains per step.** The relative gain per step does not shrink steadily (−8.2% / −10.4% at 75 → 100,
   then −11.2% / −12.8% at 100 → 150). Each step also adds more epochs than the one before.
-- **Slopes.** The log-log slope of the last 40% flattens slowly (−0.158 → −0.129). Under cosine this is a
+- **Slopes.** The log-log slope of the last 40% flattens slowly (−0.158 → −0.121). Under cosine this is a
   relative speed, not evidence of convergence.
 - **Redrawn samples** (non-finite samples replaced by `--redraw-nonfinite`) are 0 or 1 per run on
   validation (200,000 samples). On test (10⁶ samples) the count rose from 1 to 3 between 50 and 100 epochs
-  and is 0 at 200 (table 9). These counts are tiny, and they show no trend with training length.
+  and is 0 at 200 and 300 (table 9). These counts are tiny, and they show no trend with training length.
 
 CSV: `..._table7_validation_noise.csv`, `..._table8_lengths_validation.csv`.
 
 ### Table 9: test (1000 poses)
 
 Euler × 64 with `--redraw-nonfinite`, eval seed 0. The 50-epoch row is the Part A `_gtcheck` re-score,
-which is bit-identical to the committed test result and carries `gt_sha256`. The 100-epoch row was the
-choice before the 150- and 200-epoch runs; 200 is the chosen length. Per your change, no calibration was
+which is bit-identical to the committed test result and carries `gt_sha256`. The 100- and 200-epoch rows
+were the earlier choices; 300 is the chosen length. Per your change, no calibration was
 run, so the table has no calibration columns.
 
 | | Err_post mean / median | Err_resim mean | pos err median / p95 (mm) | rot err median / p95 (°) | success 1 mm / 1° | success 10 mm / 5° | joint-limit violation | coverage (median) | redrawn samples | sampling time, 10⁶ samples |
 |---|---|---|---|---|---|---|---|---|---|---|
 | 50 epochs (committed) | 0.02207 / 0.00989 | 0.00493 | 4.571 / 14.32 | 1.107 / 3.743 | 0.0170 | 0.8221 | 0.0841 | 0.987 | 1 | 100 s |
 | 100 epochs | 0.01763 / 0.00737 | 0.00289 | 3.429 / 10.24 | 0.811 / 2.635 | 0.0399 | 0.8929 | 0.0679 | 0.992 | 3 | 102 s |
-| **200 epochs (chosen)** | 0.01425 / 0.00575 | 0.00161 | 2.716 / 7.795 | 0.637 / 1.982 | 0.0745 | 0.9289 | 0.0543 | 0.994 | 0 | 102 s |
+| 200 epochs | 0.01425 / 0.00575 | 0.00161 | 2.716 / 7.795 | 0.637 / 1.982 | 0.0745 | 0.9289 | 0.0543 | 0.994 | 0 | 102 s |
+| **300 epochs (chosen)** | 0.01309 / 0.00534 | 0.00118 | 2.445 / 6.813 | 0.569 / 1.716 | 0.0983 | 0.9403 | 0.0488 | 0.995 | 0 | 102 s |
 | 100 vs 50 | −20.1% / −25.5% | −41.4% | −25.0% / −28.5% | −26.7% / −29.6% | +135% | +8.6% | −19.2% | +0.5% | – | – |
 | 200 vs 50 | −35.4% / −41.9% | −67.4% | −40.6% / −45.6% | −42.5% / −47.0% | +338% | +13.0% | −35.4% | +0.7% | – | – |
+| 300 vs 50 | −40.7% / −46.1% | −76.0% | −46.5% / −52.4% | −48.6% / −54.2% | +478% | +14.4% | −42.0% | +0.8% | – | – |
 
-Test agrees with validation: against the committed 50-epoch run, the 200-epoch model has a 35% lower
-Err_post and a 41% lower median position error. Nothing was chosen on test.
+Test agrees with validation. Against the committed 50-epoch run, the 300-epoch model has a 41% lower
+Err_post and a 47% lower median position error. Against the 200-epoch model it is 8.2% and 10.0% lower. Nothing was chosen on test.
 
 CSV: `..._table9_chosen_length_test.csv`.
 
 ### Figures
 
 **Figure B1, learning curves, all lengths.**
-`experiments/figures/fmpe/learning_curves/partb_learning_curves_fmpe_fr3_6d_e50-200.{png,svg}`. A
-linear-axis version of panels (a) and (b) is in `..._e50-200_linear.{png,svg}`. The earlier 50–100 versions
-(`partb_learning_curves_fmpe_fr3_6d{,_linear}.*`) are unchanged.
+`experiments/figures/fmpe/learning_curves/partb_learning_curves_fmpe_fr3_6d_e50-300.{png,svg}`. A
+linear-axis version of panels (a) and (b) is in `..._e50-300_linear.{png,svg}`. The earlier 50–100 and
+50–200 versions are unchanged.
 
-![Part B learning curves](../../experiments/figures/fmpe/learning_curves/partb_learning_curves_fmpe_fr3_6d_e50-200.png)
+![Part B learning curves](../../experiments/figures/fmpe/learning_curves/partb_learning_curves_fmpe_fr3_6d_e50-300.png)
 
 *How to read it: each line is one training run, coloured and styled by its length:*
 - *50 epochs: blue, solid*
@@ -294,6 +310,7 @@ linear-axis version of panels (a) and (b) is in `..._e50-200_linear.{png,svg}`. 
 - *100: green, dotted*
 - *150: yellow, dash-dot*
 - *200: pink, dash-dot-dot*
+- *300: dark green, long dashes*
 
 *The dot marks each run's last epoch. All panels share the epoch axis (log scale). (a) Validation
 flow-matching loss (velocity regression error) on the 20,000 held-out samples, log-log axes. (b) Mean
@@ -301,46 +318,49 @@ training loss per epoch, log-log axes, same y range as (a). (c) Learning rate at
 
 The runs coincide for the first few epochs. A longer run then sits above the shorter ones at the same
 epoch, because its learning rate is still higher. Each run drops fastest while its own cosine schedule
-decays, and each ends lower than the shorter one (3.341 → 3.297 → 3.275 → 3.240 → 3.221). The flat end of
+decays, and each ends lower than the shorter one (3.341 → 3.297 → 3.275 → 3.240 → 3.221 → 3.201). The flat end of
 every curve comes from the schedule reaching zero, so it does not by itself show convergence.
 
-**Figure B2, posterior marginals, 50 vs 200 epochs.**
-`experiments/figures/fmpe/posterior/partb_posterior_fmpe_fr3_6d_e200.{png,svg}`. The earlier 50 vs 100
-version (`..._e100.*`) is unchanged.
+**Figure B2, posterior marginals, 50 vs 300 epochs.**
+`experiments/figures/fmpe/posterior/partb_posterior_fmpe_fr3_6d_e300.{png,svg}`. The earlier 50 vs 100 and
+50 vs 200 versions (`..._e100.*`, `..._e200.*`) are unchanged.
 
-![Part B posterior](../../experiments/figures/fmpe/posterior/partb_posterior_fmpe_fr3_6d_e200.png)
+![Part B posterior](../../experiments/figures/fmpe/posterior/partb_posterior_fmpe_fr3_6d_e300.png)
 
 *How to read it: one row per test pose (poses 0, 1 and 2, as in the committed FR3 posterior figure) and one
 column per joint. The grey fill is the exact ground-truth marginal (1000 samples). The blue solid outline
-is the 50-epoch model and the pink dash-dot outline the 200-epoch model, each 1000 Euler × 64 samples with
+is the 50-epoch model and the dark green dashed outline the 300-epoch model, each 1000 Euler × 64 samples with
 seed 0 and the same bins. The dashed vertical lines are the URDF joint limits. Above each row are that
-pose's test Err_post and median position error for both runs.*
+pose's test Err_post and median position error for both runs. Err_post is an unbiased MMD² estimate, so it
+can fall slightly below zero (−0.0001 on pose 2) when the samples match the ground truth within sampling
+noise.*
 
 - **Both runs** find the same modes as the ground truth on all three poses.
-- **Err_post falls on every pose:** 0.0193 → 0.0107, 0.0102 → 0.0046 and 0.0015 → 0.0003.
+- **Err_post falls on every pose:** 0.0193 → 0.0111, 0.0102 → 0.0042 and 0.0015 → −0.0001.
+- **Median position error falls on every pose:** 6.06 → 3.52, 4.57 → 2.28 and 2.81 → 1.97 mm.
 - **Pose 0**, where the gap is largest, shows the clearest visible difference. The 50-epoch samples
   over-fill narrow peaks that the ground truth does not have, for example on joints 3 and 5, and the
-  200-epoch outline lies closer to the grey fill. On the other poses the two outlines are hard to tell
+  300-epoch outline lies closer to the grey fill. On the other poses the two outlines are hard to tell
   apart by eye.
 
 ### What this run suggests for the other models
 
 This is one model, one task and one seed, so it decides nothing for the others. It does suggest that 50
-epochs under cosine is short for the FR3 models, possibly by a factor of four or more. Part A's table 6
+epochs under cosine is short for the FR3 models, possibly by a factor of six or more. Part A's table 6
 already showed cFMPE with the steepest late slope and FMPE α = 0 with the flattest. Only stage 2's own
 separate-length runs can show this.
 
 ### Files
 
-- `experiments/run_fr3_partb.sh`: the GPU queue (B1, 75, 100, 150, 200, test).
+- `experiments/run_fr3_partb.sh`: the GPU queue (B1, 75, 100, 150, 200, 300, test).
 - `experiments/fr3_shared_gt_part_b.py`: tables 7–9 and the figures.
-- `experiments/runs/fr3_6d_fmpe_e200_s0/`: the chosen length. `model.pt` is committed.
-- `experiments/runs/fr3_6d_fmpe_e100_s0/`: `model.pt` was committed with the first version of stage 1 and
-  is kept as it is.
+- `experiments/runs/fr3_6d_fmpe_e300_s0/`: the chosen length. `model.pt` is committed.
+- `experiments/runs/fr3_6d_fmpe_e100_s0/` and `fr3_6d_fmpe_e200_s0/`: their `model.pt` files were
+  committed when each was the choice, and are kept as they are.
 - `experiments/runs/fr3_6d_fmpe_e75_s0/` and `fr3_6d_fmpe_e150_s0/`: `config.json`, `log.csv` and
   `summary.json` are committed. Their `model.pt` files are kept locally only, at
   `experiments/runs/fr3_6d_fmpe_e75_s0/model.pt` and `experiments/runs/fr3_6d_fmpe_e150_s0/model.pt`.
 - `metrics/results/`:
   - `fr3_6d_fr3_6d_fmpe_s0_partb{,_evalseed1}_eulerx64_val.*`
-  - `fr3_6d_fr3_6d_fmpe_e{75,100,150,200}_s0_eulerx64_val.*`
-  - `fr3_6d_fr3_6d_fmpe_e{100,200}_s0_eulerx64.*` (test)
+  - `fr3_6d_fr3_6d_fmpe_e{75,100,150,200,300}_s0_eulerx64_val.*`
+  - `fr3_6d_fr3_6d_fmpe_e{100,200,300}_s0_eulerx64.*` (test)

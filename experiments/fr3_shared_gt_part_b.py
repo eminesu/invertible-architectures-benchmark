@@ -41,10 +41,11 @@ LENGTHS = {  # epochs: run folder, val result (eval seed 0), test result
     100: ('fr3_6d_fmpe_e100_s0', 'fr3_6d_fr3_6d_fmpe_e100_s0_eulerx64_val', 'fr3_6d_fr3_6d_fmpe_e100_s0_eulerx64'),
     150: ('fr3_6d_fmpe_e150_s0', 'fr3_6d_fr3_6d_fmpe_e150_s0_eulerx64_val', 'fr3_6d_fr3_6d_fmpe_e150_s0_eulerx64'),
     200: ('fr3_6d_fmpe_e200_s0', 'fr3_6d_fr3_6d_fmpe_e200_s0_eulerx64_val', 'fr3_6d_fr3_6d_fmpe_e200_s0_eulerx64'),
+    300: ('fr3_6d_fmpe_e300_s0', 'fr3_6d_fr3_6d_fmpe_e300_s0_eulerx64_val', 'fr3_6d_fr3_6d_fmpe_e300_s0_eulerx64'),
 }
-LABEL = {50: '50 epochs (committed)', 75: '75 epochs', 100: '100 epochs', 150: '150 epochs', 200: '200 epochs'}
-COLOR = {50: '#257de0', 75: '#f47230', 100: '#00b894', 150: '#f2a600', 200: '#ee7fac'}  # categorical slots 1-5
-STYLE = {50: '-', 75: '--', 100: ':', 150: '-.', 200: (0, (6, 2, 1, 2, 1, 2))}
+LABEL = {50: '50 epochs (committed)', 75: '75 epochs', 100: '100 epochs', 150: '150 epochs', 200: '200 epochs', 300: '300 epochs'}
+COLOR = {50: '#257de0', 75: '#f47230', 100: '#00b894', 150: '#f2a600', 200: '#ee7fac', 300: '#008a17'}  # categorical slots 1-6
+STYLE = {50: '-', 75: '--', 100: ':', 150: '-.', 200: (0, (6, 2, 1, 2, 1, 2)), 300: (0, (10, 3))}
 plt.rcParams.update({'font.size': 11, 'axes.titlesize': 11, 'axes.labelsize': 11, 'legend.fontsize': 10})
 
 
@@ -134,7 +135,7 @@ def tables():
         t8.append(row)
         prev = row
     by_ep = {r['epochs']: r for r in t8}
-    for new, old in ((100, 50), (200, 100)):  # longer-range comparisons as well
+    for new, old in ((100, 50), (200, 100), (300, 200)):  # longer-range comparisons as well
         if new in by_ep and old in by_ep:
             rn, ro = by_ep[new], by_ep[old]
             t8.append({'epochs': f'{new} vs {old}', 'compared_with': old, 'verdict': verdict(rn, ro, noise)[0],
@@ -150,7 +151,7 @@ def tables():
 
 def table9(chosen):
     rows = []
-    for ep in sorted({50, 100, chosen}):
+    for ep in sorted({50, 100, 200, chosen}):
         run, _, test = LENGTHS[ep]
         r = load(test)
         if r is None:
@@ -301,7 +302,7 @@ def posterior(chosen, device, index=(0, 1, 2)):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument('--chosen', type=int, choices=[50, 75, 100, 150, 200], default=None)
+    p.add_argument('--chosen', type=int, choices=[50, 75, 100, 150, 200, 300], default=None)
     p.add_argument('--device', default='cuda')
     p.add_argument('--skip-curves', action='store_true')
     args = p.parse_args()

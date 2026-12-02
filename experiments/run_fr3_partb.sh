@@ -22,7 +22,7 @@ case "$1" in
     [[ -f $R/fr3_6d_fr3_6d_fmpe_s0_partb_evalseed1_eulerx64_val.json ]] || "$PY" -u experiments/evaluate_fmpe.py fr3_6d_fmpe_s0 \
         --split val --solver euler:64 --device cuda --seed 1 --redraw-nonfinite --name fr3_6d_fmpe_s0_partb_evalseed1
     ;;
-  75|100|150|200)
+  75|100|150|200|300)
     run=fr3_6d_fmpe_e$1_s0
     [[ -f experiments/runs/$run/model.pt ]] || "$PY" -u experiments/train_fmpe.py --problem fr3_6d --alpha 1 \
         --epochs "$1" --seed 0 --device cuda --run-name "$run"
