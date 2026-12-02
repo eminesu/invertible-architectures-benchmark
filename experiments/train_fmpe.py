@@ -73,6 +73,8 @@ def main():
     p.add_argument('--epochs', type=int, default=50)
     p.add_argument('--batch-size', type=int, default=1000)
     p.add_argument('--lr', type=float, default=1e-3)
+    p.add_argument('--schedule', choices=['cosine', 'constant'], default='cosine',
+                   help='cosine: CosineAnnealingLR to 0 over all steps; constant: no scheduler, lr fixed at --lr')
     p.add_argument('--weight-decay', type=float, default=1e-5)
     p.add_argument('--grad-clip', type=float, default=10.0)
     p.add_argument('--seed', type=int, default=0)
@@ -113,7 +115,8 @@ def main():
 
     opt = torch.optim.Adam(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
     steps_per_epoch = args.n_train // args.batch_size
-    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=args.epochs * steps_per_epoch)
+    sched = (torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=args.epochs * steps_per_epoch)
+             if args.schedule == 'cosine' else None)
 
     log = csv.writer(open(os.path.join(out, 'log.csv'), 'w', newline=''))
     log.writerow(['epoch', 'step', 'train_loss', 'val_loss', 'lr', 'seconds'])
@@ -130,12 +133,15 @@ def main():
             opt.zero_grad(set_to_none=True)
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), args.grad_clip)
-            opt.step(); sched.step()
+            opt.step()
+            if sched is not None:
+                sched.step()
             running += loss.item(); step += 1
         model.eval()
         val = evaluate_loss(model, x_va, y_va, val_noise, 10_000)
         train = running / steps_per_epoch
-        log.writerow([epoch, step, train, val, sched.get_last_lr()[0], time.time() - t0])
+        lr = sched.get_last_lr()[0] if sched is not None else opt.param_groups[0]['lr']
+        log.writerow([epoch, step, train, val, lr, time.time() - t0])
         print(f'epoch {epoch:3d}  train {train:.4f}  val {val:.4f}  ({time.time() - t0:.0f}s)', flush=True)
 
     torch.save(model.state_dict(), os.path.join(out, 'model.pt'))
