@@ -5,6 +5,7 @@
 #   bash experiments/run_fr3_partb.sh b1      # validation noise of the committed 50-epoch run
 #   bash experiments/run_fr3_partb.sh 75      # train + val-evaluate fr3_6d_fmpe_e75_s0
 #   bash experiments/run_fr3_partb.sh 100     # train + val-evaluate fr3_6d_fmpe_e100_s0 (only if 75 beat 50)
+#   bash experiments/run_fr3_partb.sh 150     # then 200: same, fr3_6d_fmpe_e150_s0 / e200_s0 (each only if the previous length won)
 #   bash experiments/run_fr3_partb.sh test <run>   # test evaluation of the chosen length (calibration: Part C)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -21,7 +22,7 @@ case "$1" in
     [[ -f $R/fr3_6d_fr3_6d_fmpe_s0_partb_evalseed1_eulerx64_val.json ]] || "$PY" -u experiments/evaluate_fmpe.py fr3_6d_fmpe_s0 \
         --split val --solver euler:64 --device cuda --seed 1 --redraw-nonfinite --name fr3_6d_fmpe_s0_partb_evalseed1
     ;;
-  75|100)
+  75|100|150|200)
     run=fr3_6d_fmpe_e$1_s0
     [[ -f experiments/runs/$run/model.pt ]] || "$PY" -u experiments/train_fmpe.py --problem fr3_6d --alpha 1 \
         --epochs "$1" --seed 0 --device cuda --run-name "$run"

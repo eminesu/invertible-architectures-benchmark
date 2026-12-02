@@ -1,0 +1,13 @@
+{
+  "run": "fr3_6d_fmpe_e200_s0",
+  "problem": "fr3_6d",
+  "n_params": 2997335,
+  "hidden": 496,
+  "blocks": 6,
+  "train_loss": 3.1701506760120393,
+  "val_loss": 3.221363067626953,
+  "err_resim_provisional": 0.0037340298269609223,
+  "resim_failed_fraction": 0.0,
+  "provisional_setup": "200 val y x 100 samples, rk4 16 steps (64 NFE)",
+  "train_seconds": 1741.008043050766
+}

@@ -3,7 +3,7 @@ on fr3_6d under the cosine schedule (docs/reports/*_fr3-shared-ground-truth-conv
 
 Reads the run folders and the results written by experiments/run_fr3_partb.sh. Writes
     metrics/analysis/fr3_shared_ground_truth_convergence_seeds_table{7,8,9}_*.csv
-    experiments/figures/fmpe/learning_curves/partb_learning_curves_fmpe_fr3_6d{,_linear}.{png,svg}
+    experiments/figures/fmpe/learning_curves/partb_learning_curves_fmpe_fr3_6d{,_e50-<max>}{,_linear}.{png,svg}
     experiments/figures/fmpe/posterior/partb_posterior_fmpe_fr3_6d_e<chosen>.{png,svg}   (--chosen, not 50)
 Figures are never overwritten. Only the posterior figure samples (GPU or CPU, Euler x 64, seed 0).
 
@@ -39,10 +39,12 @@ LENGTHS = {  # epochs: run folder, val result (eval seed 0), test result
     50: ('fr3_6d_fmpe_s0', 'fr3_6d_fr3_6d_fmpe_s0_partb_eulerx64_val', 'fr3_6d_fr3_6d_fmpe_s0_gtcheck_eulerx64'),
     75: ('fr3_6d_fmpe_e75_s0', 'fr3_6d_fr3_6d_fmpe_e75_s0_eulerx64_val', 'fr3_6d_fr3_6d_fmpe_e75_s0_eulerx64'),
     100: ('fr3_6d_fmpe_e100_s0', 'fr3_6d_fr3_6d_fmpe_e100_s0_eulerx64_val', 'fr3_6d_fr3_6d_fmpe_e100_s0_eulerx64'),
+    150: ('fr3_6d_fmpe_e150_s0', 'fr3_6d_fr3_6d_fmpe_e150_s0_eulerx64_val', 'fr3_6d_fr3_6d_fmpe_e150_s0_eulerx64'),
+    200: ('fr3_6d_fmpe_e200_s0', 'fr3_6d_fr3_6d_fmpe_e200_s0_eulerx64_val', 'fr3_6d_fr3_6d_fmpe_e200_s0_eulerx64'),
 }
-LABEL = {50: '50 epochs (committed)', 75: '75 epochs', 100: '100 epochs'}
-COLOR = {50: '#257de0', 75: '#f47230', 100: '#00b894'}  # categorical slots 1-3
-STYLE = {50: '-', 75: '--', 100: ':'}
+LABEL = {50: '50 epochs (committed)', 75: '75 epochs', 100: '100 epochs', 150: '150 epochs', 200: '200 epochs'}
+COLOR = {50: '#257de0', 75: '#f47230', 100: '#00b894', 150: '#f2a600', 200: '#ee7fac'}  # categorical slots 1-5
+STYLE = {50: '-', 75: '--', 100: ':', 150: '-.', 200: (0, (6, 2, 1, 2, 1, 2))}
 plt.rcParams.update({'font.size': 11, 'axes.titlesize': 11, 'axes.labelsize': 11, 'legend.fontsize': 10})
 
 
@@ -111,6 +113,7 @@ def tables():
         first = int(round(0.6 * ep))
         row = {'epochs': ep, 'run': run, 'result': val, 'train_seconds': s['train_seconds'],
                'final_train_loss': s['train_loss'], 'final_val_loss': s['val_loss'],
+               'val_minus_train_gap': s['val_loss'] - s['train_loss'],
                'best_epoch': int(log.val_loss.idxmin()) + 1,
                'val_loss_loglog_slope_last40pct': loglog_slope(epochs, log.val_loss.to_numpy(), first, ep),
                'slope_epochs': f'{first}-{ep}', **flat(r)}
@@ -119,12 +122,23 @@ def tables():
                 row[f'{k}_rel_vs_prev'] = (row[k] - prev[k]) / prev[k]
             row['compared_with'] = prev['epochs']
             row['verdict'] = verdict(row, prev, noise)[0]
+        # overfitting: lowest val loss not at the last epoch, or worse on validation than any shorter run
+        flags = []
+        if row['best_epoch'] != ep:
+            flags.append(f"lowest val loss at epoch {row['best_epoch']}, not {ep}")
+        for r in t8:
+            worse = [k for k in ('err_post_mean', 'pos_err_mm_median', 'final_val_loss') if row[k] > r[k]]
+            if worse:
+                flags.append(f"worse than {r['epochs']} epochs on {', '.join(worse)}")
+        row['overfitting_flag'] = '; '.join(flags) or 'none'
         t8.append(row)
         prev = row
-    if len(t8) == 3:  # 100 vs 50 as well
-        r100, r50 = t8[2], t8[0]
-        t8.append({'epochs': '100 vs 50', 'compared_with': 50, 'verdict': verdict(r100, r50, noise)[0],
-                   **{f'{k}_rel_vs_prev': (r100[k] - r50[k]) / r50[k] for k in METRICS}})
+    by_ep = {r['epochs']: r for r in t8}
+    for new, old in ((100, 50), (200, 100)):  # longer-range comparisons as well
+        if new in by_ep and old in by_ep:
+            rn, ro = by_ep[new], by_ep[old]
+            t8.append({'epochs': f'{new} vs {old}', 'compared_with': old, 'verdict': verdict(rn, ro, noise)[0],
+                       **{f'{k}_rel_vs_prev': (rn[k] - ro[k]) / ro[k] for k in METRICS}})
     write_csv('table8_lengths_validation', t8)
     for r in t8:
         print({k: (f'{v:.5g}' if isinstance(v, float) else v) for k, v in r.items()
@@ -136,12 +150,15 @@ def tables():
 
 def table9(chosen):
     rows = []
-    for ep in (50, chosen):
+    for ep in sorted({50, 100, chosen}):
         run, _, test = LENGTHS[ep]
         r = load(test)
+        if r is None:
+            continue
         rows.append({'epochs': ep, 'run': run, 'result': test, **flat(r),
                      'inference_seconds': r['inference_seconds']})
-    rows.append({'epochs': f'{chosen} vs 50', **{f'{k}_rel': (rows[1][k] - rows[0][k]) / rows[0][k] for k in METRICS}})
+    for r in rows[1:]:
+        rows.append({'epochs': f"{r['epochs']} vs 50", **{f'{k}_rel': (r[k] - rows[0][k]) / rows[0][k] for k in METRICS}})
     write_csv('table9_chosen_length_test', rows)
     for r in rows:
         print({k: (f'{v:.5g}' if isinstance(v, float) else v) for k, v in r.items() if k != 'gt_sha256'})
@@ -162,6 +179,8 @@ def curves():
             if (RUNS / run / 'log.csv').exists()}
     lo = min(min(l.val_loss.min(), l.train_loss.min()) for l in logs.values())
     hi = max(max(l.val_loss.max(), l.train_loss.max()) for l in logs.values())
+    # the 50-100 figures are committed; a figure with more lengths gets its own name
+    suffix = '' if max(logs) <= 100 else f'_e50-{max(logs)}'
     sub = f'{TITLE}, training seed 0, cosine schedule; validation set = 20,000 held-out samples'
 
     def panel(ax, ep, l, col, loglog):
@@ -201,7 +220,7 @@ def curves():
     legend(ax[0])
     fig.suptitle(f'Training length under the cosine schedule\n{sub}', fontsize=11)
     fig.tight_layout()
-    save(fig, FIGS / 'learning_curves' / 'partb_learning_curves_fmpe_fr3_6d')
+    save(fig, FIGS / 'learning_curves' / f'partb_learning_curves_fmpe_fr3_6d{suffix}')
 
     fig, ax = plt.subplots(2, 1, figsize=(8, 8.5), sharex=True)
     for ep, l in logs.items():
@@ -217,7 +236,7 @@ def curves():
     legend(ax[0])
     fig.suptitle(f'Training length under the cosine schedule (linear axes)\n{sub}', fontsize=11)
     fig.tight_layout()
-    save(fig, FIGS / 'learning_curves' / 'partb_learning_curves_fmpe_fr3_6d_linear')
+    save(fig, FIGS / 'learning_curves' / f'partb_learning_curves_fmpe_fr3_6d{suffix}_linear')
 
 
 def posterior(chosen, device, index=(0, 1, 2)):
@@ -282,7 +301,7 @@ def posterior(chosen, device, index=(0, 1, 2)):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument('--chosen', type=int, choices=[50, 75, 100], default=None)
+    p.add_argument('--chosen', type=int, choices=[50, 75, 100, 150, 200], default=None)
     p.add_argument('--device', default='cuda')
     p.add_argument('--skip-curves', action='store_true')
     args = p.parse_args()
@@ -292,7 +311,8 @@ def main():
         curves()
     if args.chosen and args.chosen != 50:
         table9(args.chosen)
-        posterior(args.chosen, args.device)
+        if not (FIGS / 'posterior' / f'partb_posterior_fmpe_fr3_6d_e{args.chosen}.png').exists():
+            posterior(args.chosen, args.device)
 
 
 if __name__ == '__main__':
