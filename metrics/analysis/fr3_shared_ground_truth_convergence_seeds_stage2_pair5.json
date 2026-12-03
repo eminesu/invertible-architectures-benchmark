@@ -1,0 +1,276 @@
+{
+  "pair": 5,
+  "model": "cFMPE",
+  "task": "fr3_5d",
+  "committed_run": "fr3_5d_cfmpe_s0",
+  "kind": "cfmpe",
+  "ladder": [
+    75,
+    100,
+    150,
+    200,
+    300
+  ],
+  "steps": [
+    {
+      "epochs": 75,
+      "run": "fr3_5d_cfmpe_e75_s0",
+      "compared_with": 50,
+      "verdict": "clear gain",
+      "reasons": [
+        "better beyond noise on err_post_mean, pos_err_mm_median"
+      ],
+      "err_post_rel_vs_prev": -0.11246142437538227,
+      "pos_rel_vs_prev": -0.15032376718281926,
+      "config_diff": {
+        "gpu": [
+          "NVIDIA GeForce GTX 1650 Ti",
+          "NVIDIA GeForce RTX 3060 Laptop GPU"
+        ]
+      },
+      "train_seconds": 613.9371607303619,
+      "final_train_loss": 3.846359909772873,
+      "final_val_loss": 3.876578211784363,
+      "gap_val_minus_train": 0.030218302011489673,
+      "epochs_logged": 75,
+      "best_epoch": 74,
+      "losses_finite": true,
+      "last_minus_lowest_val": 1.4662742614746094e-05,
+      "max_train_rise": 0.00942411804199228,
+      "max_train_rise_epoch": 73,
+      "max_val_rise": 0.05039834976196289,
+      "train_unrecovered": false,
+      "err_post_mean": 0.0032419171584424974,
+      "err_post_median": 0.0014114851641014864,
+      "err_resim_mean": 0.0006528920878853771,
+      "pos_err_mm_median": 3.271483176513904,
+      "pos_err_mm_p95": 12.597181512987332,
+      "rot_err_deg_median": 0.4720235673322244,
+      "rot_err_deg_p95": 2.1027014164649427,
+      "success_1mm_1deg": 0.06288,
+      "success_10mm_5deg": 0.88648,
+      "joint_limit_violation": 0.050555,
+      "coverage_median": 0.9764999999999999,
+      "redrawn_samples": 1,
+      "gt_sha256": "90a6fa733143b6a1d8da5679857a327beca5bf08ccf8d80f7751bd0fc384182a"
+    },
+    {
+      "epochs": 100,
+      "run": "fr3_5d_cfmpe_e100_s0",
+      "compared_with": 75,
+      "verdict": "clear gain",
+      "reasons": [
+        "better beyond noise on err_post_mean, pos_err_mm_median"
+      ],
+      "err_post_rel_vs_prev": -0.09323750551995734,
+      "pos_rel_vs_prev": -0.11790620694631643,
+      "config_diff": {
+        "gpu": [
+          "NVIDIA GeForce GTX 1650 Ti",
+          "NVIDIA GeForce RTX 3060 Laptop GPU"
+        ]
+      },
+      "train_seconds": 821.502715587616,
+      "final_train_loss": 3.8248596568107605,
+      "final_val_loss": 3.858180046081543,
+      "gap_val_minus_train": 0.03332038927078251,
+      "epochs_logged": 100,
+      "best_epoch": 100,
+      "losses_finite": true,
+      "last_minus_lowest_val": 0.0,
+      "max_train_rise": 0.010951159954071255,
+      "max_train_rise_epoch": 88,
+      "max_val_rise": 0.050466299057006836,
+      "train_unrecovered": false,
+      "err_post_mean": 0.0029396488894869706,
+      "err_post_median": 0.001296894182338998,
+      "err_resim_mean": 0.0005206141828449636,
+      "pos_err_mm_median": 2.885755004082463,
+      "pos_err_mm_p95": 11.058766823568337,
+      "rot_err_deg_median": 0.4206212350865093,
+      "rot_err_deg_p95": 1.8205566577041494,
+      "success_1mm_1deg": 0.087055,
+      "success_10mm_5deg": 0.90689,
+      "joint_limit_violation": 0.04659,
+      "coverage_median": 0.9795,
+      "redrawn_samples": 0,
+      "gt_sha256": "90a6fa733143b6a1d8da5679857a327beca5bf08ccf8d80f7751bd0fc384182a"
+    },
+    {
+      "epochs": 150,
+      "run": "fr3_5d_cfmpe_e150_s0",
+      "compared_with": 100,
+      "verdict": "clear gain",
+      "reasons": [
+        "better beyond noise on err_post_mean, pos_err_mm_median"
+      ],
+      "err_post_rel_vs_prev": -0.10416154004619582,
+      "pos_rel_vs_prev": -0.13629900169786643,
+      "config_diff": {
+        "gpu": [
+          "NVIDIA GeForce GTX 1650 Ti",
+          "NVIDIA GeForce RTX 3060 Laptop GPU"
+        ]
+      },
+      "train_seconds": 1236.3950102329254,
+      "final_train_loss": 3.803806966304779,
+      "final_val_loss": 3.8351646661758423,
+      "gap_val_minus_train": 0.03135769987106318,
+      "epochs_logged": 150,
+      "best_epoch": 150,
+      "losses_finite": true,
+      "last_minus_lowest_val": 0.0,
+      "max_train_rise": 0.01808947205543543,
+      "max_train_rise_epoch": 148,
+      "max_val_rise": 0.05044221878051758,
+      "train_unrecovered": false,
+      "err_post_mean": 0.0026334505339629184,
+      "err_post_median": 0.0011375867849578586,
+      "err_resim_mean": 0.00043429756648875157,
+      "pos_err_mm_median": 2.4924294778814007,
+      "pos_err_mm_p95": 9.383474899568395,
+      "rot_err_deg_median": 0.3679786842346714,
+      "rot_err_deg_p95": 1.5398098753440919,
+      "success_1mm_1deg": 0.11958,
+      "success_10mm_5deg": 0.9268,
+      "joint_limit_violation": 0.041325,
+      "coverage_median": 0.979,
+      "redrawn_samples": 0,
+      "gt_sha256": "90a6fa733143b6a1d8da5679857a327beca5bf08ccf8d80f7751bd0fc384182a"
+    },
+    {
+      "epochs": 200,
+      "run": "fr3_5d_cfmpe_e200_s0",
+      "compared_with": 150,
+      "verdict": "clear gain",
+      "reasons": [
+        "better beyond noise on err_post_mean, pos_err_mm_median"
+      ],
+      "err_post_rel_vs_prev": -0.08529206409313131,
+      "pos_rel_vs_prev": -0.0730249493103517,
+      "config_diff": {
+        "gpu": [
+          "NVIDIA GeForce GTX 1650 Ti",
+          "NVIDIA GeForce RTX 3060 Laptop GPU"
+        ]
+      },
+      "train_seconds": 1636.5403416156769,
+      "final_train_loss": 3.7805598509311675,
+      "final_val_loss": 3.8220847845077515,
+      "gap_val_minus_train": 0.04152493357658393,
+      "epochs_logged": 200,
+      "best_epoch": 200,
+      "losses_finite": true,
+      "last_minus_lowest_val": 0.0,
+      "max_train_rise": 0.016574690818786486,
+      "max_train_rise_epoch": 148,
+      "max_val_rise": 0.04940366744995117,
+      "train_unrecovered": false,
+      "err_post_mean": 0.0024088381022340623,
+      "err_post_median": 0.0010265803023709469,
+      "err_resim_mean": 0.00037572059012755816,
+      "pos_err_mm_median": 2.310419941599485,
+      "pos_err_mm_p95": 8.55231927081466,
+      "rot_err_deg_median": 0.3362157518959088,
+      "rot_err_deg_p95": 1.416737499039594,
+      "success_1mm_1deg": 0.139745,
+      "success_10mm_5deg": 0.937875,
+      "joint_limit_violation": 0.0376,
+      "coverage_median": 0.9795,
+      "redrawn_samples": 0,
+      "gt_sha256": "90a6fa733143b6a1d8da5679857a327beca5bf08ccf8d80f7751bd0fc384182a"
+    },
+    {
+      "epochs": 300,
+      "run": "fr3_5d_cfmpe_e300_s0",
+      "compared_with": 200,
+      "verdict": "clear gain",
+      "reasons": [
+        "better beyond noise on err_post_mean, pos_err_mm_median"
+      ],
+      "err_post_rel_vs_prev": -0.07302460424419686,
+      "pos_rel_vs_prev": -0.10137060772579976,
+      "config_diff": {
+        "gpu": [
+          "NVIDIA GeForce GTX 1650 Ti",
+          "NVIDIA GeForce RTX 3060 Laptop GPU"
+        ]
+      },
+      "train_seconds": 2454.1959643363953,
+      "final_train_loss": 3.755772080898285,
+      "final_val_loss": 3.8108227252960205,
+      "gap_val_minus_train": 0.05505064439773566,
+      "epochs_logged": 300,
+      "best_epoch": 300,
+      "losses_finite": true,
+      "last_minus_lowest_val": 0.0,
+      "max_train_rise": 0.018756583452224973,
+      "max_train_rise_epoch": 277,
+      "max_val_rise": 0.04902005195617676,
+      "train_unrecovered": false,
+      "err_post_mean": 0.0022329336531300777,
+      "err_post_median": 0.0010560121058697525,
+      "err_resim_mean": 0.0002475006954098158,
+      "pos_err_mm_median": 2.0762112680177385,
+      "pos_err_mm_p95": 7.485458904852198,
+      "rot_err_deg_median": 0.2995475611165721,
+      "rot_err_deg_p95": 1.2661932785501537,
+      "success_1mm_1deg": 0.17429,
+      "success_10mm_5deg": 0.949845,
+      "joint_limit_violation": 0.033585,
+      "coverage_median": 0.98,
+      "redrawn_samples": 0,
+      "gt_sha256": "90a6fa733143b6a1d8da5679857a327beca5bf08ccf8d80f7751bd0fc384182a"
+    }
+  ],
+  "reference": {
+    "err_post_mean": 0.003652705637229292,
+    "err_post_median": 0.001598880991446644,
+    "err_resim_mean": 0.0009990415937710729,
+    "pos_err_mm_median": 3.8502703149257176,
+    "pos_err_mm_p95": 15.720740791680157,
+    "rot_err_deg_median": 0.5748420317604186,
+    "rot_err_deg_p95": 2.62213575211705,
+    "success_1mm_1deg": 0.04451,
+    "success_10mm_5deg": 0.839875,
+    "joint_limit_violation": 0.06059,
+    "coverage_median": 0.977,
+    "redrawn_samples": 0,
+    "gt_sha256": "90a6fa733143b6a1d8da5679857a327beca5bf08ccf8d80f7751bd0fc384182a"
+  },
+  "seed1": {
+    "err_post_mean": 0.003681914063067894,
+    "err_post_median": 0.0016605838738086437,
+    "err_resim_mean": 0.001160936661040913,
+    "pos_err_mm_median": 3.8380327934310943,
+    "pos_err_mm_p95": 15.66710242746199,
+    "rot_err_deg_median": 0.5730627773200931,
+    "rot_err_deg_p95": 2.6214031479065203,
+    "success_1mm_1deg": 0.0449,
+    "success_10mm_5deg": 0.84169,
+    "joint_limit_violation": 0.05968,
+    "coverage_median": 0.9764999999999999,
+    "redrawn_samples": 0,
+    "gt_sha256": "90a6fa733143b6a1d8da5679857a327beca5bf08ccf8d80f7751bd0fc384182a"
+  },
+  "noise": {
+    "err_post_mean": 2.920842583860198e-05,
+    "err_post_median": 6.170288236199972e-05,
+    "err_resim_mean": 0.0001618950672698401,
+    "pos_err_mm_median": 0.012237521494623316,
+    "pos_err_mm_p95": 0.05363836421816792,
+    "rot_err_deg_median": 0.0017792544403254507,
+    "rot_err_deg_p95": 0.0007326042105297859,
+    "success_1mm_1deg": 0.00039000000000000146,
+    "success_10mm_5deg": 0.001815000000000011,
+    "joint_limit_violation": 0.0009100000000000011,
+    "coverage_median": 0.000500000000000056
+  },
+  "noise_rel": {
+    "err_post_mean": 0.007996380967823517,
+    "pos_err_mm_median": 0.0031783538540616496
+  },
+  "stopped": "reached 300",
+  "chosen": 300,
+  "may_not_be_converged": true
+}

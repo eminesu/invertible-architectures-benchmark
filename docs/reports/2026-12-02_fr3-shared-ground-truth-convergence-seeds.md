@@ -381,6 +381,7 @@ cFMPE uses 75 → 100 → 150 → 200 → 300. Every setting comes from the comm
 - **Pair 3, FMPE α = 0 3M, fr3_5d: 200 epochs; the ladder reached 300, but 300 vs 200 is only better
   beyond noise, not a clear gain.**
 - **Pair 4, cFMPE, fr3_6d: 300 epochs; every step was a clear gain, and 300 may not be converged.**
+- **Pair 5, cFMPE, fr3_5d: 300 epochs; every step was a clear gain, and 300 may not be converged.**
 
 **Overfitting rule, a tolerance added after pair 1 (your decision).** In pair 1's 300-epoch run, the
 lowest validation loss is at epoch 299 (4.5105951), not epoch 300 (4.5105963). The difference is
@@ -405,6 +406,7 @@ difference is the noise used to judge each rung.
 | 2 | FMPE α = 0 3M | fr3_6d | 0.022194 / 0.022565 | 1.67% | 7.124 / 7.122 | 0.03% | 0 / 0 |
 | 3 | FMPE α = 0 3M | fr3_5d | 0.003187 / 0.003196 | 0.30% | 4.699 / 4.706 | 0.16% | 0 / 0 |
 | 4 | cFMPE | fr3_6d | 0.025819 / 0.025956 | 0.53% | 5.557 / 5.548 | 0.15% | 0 / 0 |
+| 5 | cFMPE | fr3_5d | 0.003653 / 0.003682 | 0.80% | 3.850 / 3.838 | 0.32% | 0 / 0 |
 
 In every pair so far, the noise is well below the 5% and 10% stop thresholds, so the ladder can resolve
 gains much smaller than a clear gain.
@@ -436,6 +438,12 @@ Changes are against the previous rung.
 | 4 | 150 | 1253 s | 2.390 / 2.403 | 0.013 | 150 | 0.019249 | 3.568 | 5.92% | 0 | −10.8% | −13.7% | clear gain |
 | 4 | 200 | 1669 s | 2.356 / 2.384 | 0.028 | 200 | 0.018172 | 3.228 | 5.31% | 0 | −5.6% | −9.5% | clear gain |
 | 4 | 300 | 2513 s | 2.317 / 2.369 | 0.052 | 300 | 0.017116 | 2.825 | 4.61% | 0 | −5.8% | −12.5% | clear gain |
+| 5 | 50 | (committed, GTX 1650 Ti) | 3.891 / 3.904 | 0.013 | 50 | 0.003653 | 3.850 | 6.06% | 0 | – | – | reference |
+| 5 | 75 | 614 s | 3.846 / 3.877 | 0.030 | 74 (†) | 0.003242 | 3.271 | 5.06% | 1 | −11.3% | −15.0% | clear gain |
+| 5 | 100 | 822 s | 3.825 / 3.858 | 0.033 | 100 | 0.002940 | 2.886 | 4.66% | 0 | −9.3% | −11.8% | clear gain |
+| 5 | 150 | 1236 s | 3.804 / 3.835 | 0.031 | 150 | 0.002633 | 2.492 | 4.13% | 0 | −10.4% | −13.6% | clear gain |
+| 5 | 200 | 1637 s | 3.781 / 3.822 | 0.042 | 200 | 0.002409 | 2.310 | 3.76% | 0 | −8.5% | −7.3% | clear gain |
+| 5 | 300 | 2454 s | 3.756 / 3.811 | 0.055 | 300 | 0.002233 | 2.076 | 3.36% | 0 | −7.3% | −10.1% | clear gain |
 
 (*) Within the 10⁻⁴ tolerance: epoch 300 is 1.2 × 10⁻⁶ above epoch 299.
 (**) Within the 10⁻⁴ tolerance: epoch 200 is 3.5 × 10⁻⁵ above epoch 198. Under the literal rule this run
@@ -443,6 +451,8 @@ would also have been flagged, and pair 2's chosen length would have been 100.
 (***) Within the 10⁻⁴ tolerance: epoch 300 is 1.9 × 10⁻⁶ above epoch 297.
 (****) Within the 10⁻⁴ tolerance: epoch 100 is 2.0 × 10⁻⁵ above epoch 99. Under the literal rule, pair 4
 would have stopped here with 75 epochs chosen.
+(†) Within the 10⁻⁴ tolerance: epoch 75 is 1.5 × 10⁻⁵ above epoch 74. Under the literal rule, pair 5
+would have stopped at its first rung, and the chosen length would have stayed at 50.
 
 Pair 1 shows no problems: losses are finite at every epoch, nothing was redrawn, and the joint-limit
 violation falls at every rung. The gap between validation and training loss stays near 0.03 from 100 to 300
@@ -474,6 +484,12 @@ cFMPE losses are on a different scale from FMPE's, because cFMPE averages over i
 are not compared across models. There are no problems; the largest epoch-to-epoch rise is +0.018 in train
 loss and +0.064 in val loss, both in the 300-epoch run, and both recover.
 
+Pair 5 (cFMPE on fr3_5d) behaves like pair 4. Every rung is a clear gain. At 300 vs 200, Err_post falls
+7.3% (noise 0.80%) and the position error 10.1% (noise 0.32%), so 300 may not be converged. The 75-epoch run
+redrew 1 non-finite sample. That is below the problem threshold: the reference has 0, which counts as 1, so
+the threshold is above 5. No other rung redrew any. The gap grows slowly, from 0.013 to 0.055. Again the
+config diffs show only `gpu`.
+
 ### Table 12: chosen lengths, test (1000 poses)
 
 | pair | model | task | epochs | Err_post | median pos. err. (mm) | joint-limit violation | coverage (median) | redrawn |
@@ -491,13 +507,17 @@ loss and +0.064 in val loss, both in the 300-epoch run, and both recover.
 | 4 | cFMPE | fr3_6d | 50 (committed) | 0.027475 | 5.947 | 9.15% | 0.962 | 0 |
 | 4 | cFMPE | fr3_6d | **300 (chosen)** | 0.018088 | 3.040 | 5.27% | 0.987 | 0 |
 | 4 | | | 300 vs 50 | −34.2% | −48.9% | −42.4% | +2.6% | – |
+| 5 | cFMPE | fr3_5d | 50 (committed) | 0.003885 | 4.039 | 6.26% | 0.980 | 0 |
+| 5 | cFMPE | fr3_5d | **300 (chosen)** | 0.002253 | 2.161 | 3.59% | 0.982 | 0 |
+| 5 | | | 300 vs 50 | −42.0% | −46.5% | −42.6% | +0.3% | – |
 
 Test agrees with validation for every pair. Pair 1's 300-epoch model roughly halves both errors against
 the committed run. Pair 2's 200-epoch model gains less on Err_post (−25%) than on position error (−45%).
 At its chosen length it is still well behind α = 1 on fr3_6d (stage 1, 300 epochs: test Err_post 0.01309,
 median position error 2.445 mm). Pair 3's 200-epoch model is also behind α = 1 on fr3_5d (pair 1, 300 epochs:
 Err_post 0.001663, median position error 1.891 mm). cFMPE at 300 epochs (test Err_post 0.01809) is
-about level with FMPE α = 0 at 200 (0.01795) and behind FMPE α = 1 at 300 (0.01309) on fr3_6d.
+about level with FMPE α = 0 at 200 (0.01795) and behind FMPE α = 1 at 300 (0.01309) on fr3_6d. On fr3_5d
+the order is the same: FMPE α = 1 (0.001663), then FMPE α = 0 (0.002107) and cFMPE (0.002253).
 
 ### Table 13: summary
 
@@ -508,6 +528,7 @@ about level with FMPE α = 0 at 200 (0.01795) and behind FMPE α = 1 at 300 (0.0
 | pair 2 | FMPE α = 0 3M | fr3_6d | 200 | overfitting at 300 (val loss turns up after epoch 275; Err_post +20%) | 5166 s |
 | pair 3 | FMPE α = 0 3M | fr3_5d | 200 | reached 300; 300 vs 200 better beyond noise but not a clear gain | 5186 s |
 | pair 4 | cFMPE | fr3_6d | 300 | reached 300; still a clear gain, may not be converged | 6885 s |
+| pair 5 | cFMPE | fr3_5d | 300 | reached 300; still a clear gain, may not be converged | 6763 s |
 
 The full table, with all metrics, is in
 `metrics/analysis/fr3_shared_ground_truth_convergence_seeds_stage2_summary.csv`.
@@ -585,6 +606,22 @@ position error (9.02 → 5.67, 6.63 → 3.39, 4.78 → 2.16 mm). On pose 0, the 
 ground truth does not have: one near 0.6 rad on joint 3, and one in the middle of joint 5. The 300-epoch
 outline follows the grey fill more closely.
 
+**Figure B11, pair 5 learning curves.**
+`experiments/figures/fmpe/learning_curves/partb_stage2_learning_curves_fr3_5d_cfmpe.{png,svg}`
+
+![Pair 5 learning curves](../../experiments/figures/fmpe/learning_curves/partb_stage2_learning_curves_fr3_5d_cfmpe.png)
+
+As for pair 4, each longer run ends lower on validation, with no sign of the curves flattening by 300.
+
+**Figure B12, pair 5 posterior marginals at the nominal prior, 50 vs 300 epochs, test poses 0–2.**
+`experiments/figures/fmpe/posterior/partb_stage2_posterior_fr3_5d_cfmpe_e300.{png,svg}`
+
+![Pair 5 posterior](../../experiments/figures/fmpe/posterior/partb_stage2_posterior_fr3_5d_cfmpe_e300.png)
+
+Err_post falls on every pose (0.0046 → 0.0036, 0.0008 → 0.0006, 0.0003 → 0.0001), and so does the median
+position error (6.57 → 3.53, 4.02 → 2.73, 2.68 → 1.43 mm). The visible change is again mostly on pose 0,
+in the middle of joint 5.
+
 ### Files
 
 - `experiments/run_fr3_partb_stage2.py`: the stage 2 driver. It runs step 0, the ladder, the checks and
@@ -612,3 +649,8 @@ outline follows the grey fill more closely.
 - `metrics/results/fr3_6d_fr3_6d_cfmpe_s0_partb{,_evalseed1}_width1-1-1-1-1-1-1_eulerx64_val.*`,
   `fr3_6d_fr3_6d_cfmpe_e{75,100,150,200,300}_s0_width1-1-1-1-1-1-1_eulerx64_val.*`, and
   `fr3_6d_fr3_6d_cfmpe_e300_s0_width1-1-1-1-1-1-1_eulerx64.*` (test).
+- `experiments/runs/fr3_5d_cfmpe_e300_s0/`: pair 5's chosen length; `model.pt` is committed.
+  `fr3_5d_cfmpe_e{75,100,150,200}_s0/`: `config.json`, `log.csv` and `summary.json` only.
+- `metrics/results/fr3_5d_fr3_5d_cfmpe_s0_partb{,_evalseed1}_width1-1-1-1-1-1-1_eulerx64_val.*`,
+  `fr3_5d_fr3_5d_cfmpe_e{75,100,150,200,300}_s0_width1-1-1-1-1-1-1_eulerx64_val.*`, and
+  `fr3_5d_fr3_5d_cfmpe_e300_s0_width1-1-1-1-1-1-1_eulerx64.*` (test).

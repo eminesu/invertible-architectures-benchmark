@@ -4,3 +4,4 @@ stage 1,"FMPE α = 1, 3M",fr3_6d,300,"reached 300; 300 still a clear gain, may n
 2,"FMPE α = 0, 3M",fr3_6d,200,overfitting at 300 epochs,5165.570533514023
 3,"FMPE α = 0, 3M",fr3_5d,200,reached 300,5186.172566175461
 4,cFMPE,fr3_6d,300,"reached 300; 300 still a clear gain, may not be converged",6884.805827856064
+5,cFMPE,fr3_5d,300,"reached 300; 300 still a clear gain, may not be converged",6762.5711925029755
