@@ -1,0 +1,5 @@
+pair,model,task,epochs,seed,data_seed,run,train_sha256,val_sha256,identical_to_seed0
+1,"FMPE α = 1, 3M",fr3_6d,300,0,0,fr3_6d_fmpe_e300_s0,ad55692ddf0900ca246a18fd332a36d0bd28158acbdcc18847e7e58ce7578829,15f51f1bee0b66a8d6a7dd3bfab1feaf7a81c4d3b502488ff37ee464910e3608,yes
+1,"FMPE α = 1, 3M",fr3_6d,300,1,0,fr3_6d_fmpe_e300_s1_d0,ad55692ddf0900ca246a18fd332a36d0bd28158acbdcc18847e7e58ce7578829,15f51f1bee0b66a8d6a7dd3bfab1feaf7a81c4d3b502488ff37ee464910e3608,yes
+1,"FMPE α = 1, 3M",fr3_6d,300,2,0,fr3_6d_fmpe_e300_s2_d0,ad55692ddf0900ca246a18fd332a36d0bd28158acbdcc18847e7e58ce7578829,15f51f1bee0b66a8d6a7dd3bfab1feaf7a81c4d3b502488ff37ee464910e3608,yes
+2,"FMPE α = 1, 3M",fr3_5d,300,0,0,fr3_5d_fmpe_e300_s0,baea209ab96dd0fc3856229ff492111882f92650fa435cd90d5ede729baa95da,909faa33ccb726d392cf7253af7acdf176db20f0b1e15e507529ce91fd86c201,yes
