@@ -38,7 +38,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 from data.toy_data import MODELS
 from experiments.cfmpe_checkpoint_io import align_resume_log, atomic_save, load_latest_checkpoint
 from experiments.fr3_fif_cfmpe_adapters import PRIOR_SPECS, conditional_model_class, make_conditional_dataset
-from experiments.train_fmpe import RUNS, pick_device
+from experiments.train_fmpe import RUNS, array_sha256, pick_device
 from metrics.benchmarks import forward_fn
 from models.fmpe import ACTIVATIONS, count_parameters, width_for_budget
 
@@ -63,7 +63,14 @@ def provisional_resim(model, problem, y, c, n_conditions=200, n_samples=100, ste
     return float(np.nanmean(sq)), float(np.isnan(sq).mean())
 
 
-def main(argv=None):
+def cfmpe_data(problem, n_train, n_val, data_seed, prior_range, nominal_fraction):
+    """Training and validation (x, y, c) arrays, seeds 10000 + data_seed and 20000 + data_seed."""
+    return (make_conditional_dataset(problem, n_train, 10_000 + data_seed, prior_range, nominal_fraction),
+            make_conditional_dataset(problem, n_val, 20_000 + data_seed, prior_range, nominal_fraction))
+
+
+def parse_args(argv=None):
+    """Parsed, checked arguments; returns (parser, args, prior spec, prior range)."""
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--problem', choices=list(PRIOR_SPECS), default='ballistics')
     p.add_argument('--prior-min', type=float, default=None, help="default: the experiment's PRIOR_SPECS range")
@@ -85,10 +92,14 @@ def main(argv=None):
     p.add_argument('--weight-decay', type=float, default=1e-5)
     p.add_argument('--grad-clip', type=float, default=10.0)
     p.add_argument('--seed', type=int, default=0)
+    p.add_argument('--data-seed', type=int, default=None,
+                   help='seed of the training (10000 + it) and validation (20000 + it) data; default: --seed')
     p.add_argument('--device', default='auto')
     p.add_argument('--threads', type=int, default=4)
     p.add_argument('--run-name', default=None)
     args = p.parse_args(argv)
+    if args.data_seed is None:
+        args.data_seed = args.seed
     spec = PRIOR_SPECS[args.problem]
     prior_range = (spec['range'][0] if args.prior_min is None else args.prior_min,
                    spec['range'][1] if args.prior_max is None else args.prior_max)
@@ -109,6 +120,11 @@ def main(argv=None):
         p.error('--alpha must be finite and greater than -1')
     if not np.isfinite(args.lr) or args.lr <= 0:
         p.error('--lr must be finite and positive')
+    return p, args, spec, prior_range
+
+
+def main(argv=None):
+    p, args, spec, prior_range = parse_args(argv)
 
     torch.set_num_threads(args.threads)
     torch.manual_seed(args.seed)
@@ -136,6 +152,7 @@ def main(argv=None):
     if ckpt is not None:
         # Existing toy checkpoints predate these two optional arguments.
         previous = {'nominal_fraction': 0.0, 'threads': 4, **ckpt['args']}
+        previous.setdefault('data_seed', previous['seed'])  # checkpoints from before --data-seed
         if previous != vars(args):
             p.error('Checkpoint was written with different arguments')
         align_resume_log(os.path.join(out, 'log.csv'), ckpt)
@@ -143,19 +160,19 @@ def main(argv=None):
               'n_params': n_params, 'device_resolved': str(device), 'torch': torch.__version__,
               'method': 'CFMPE', 'run': run_name, 'prior_mode': 'family',
               'prior_default': list(spec['default']),
-              'data_seeds': [10_000 + args.seed, 20_000 + args.seed],
+              'data_seeds': [10_000 + args.data_seed, 20_000 + args.data_seed],
               'gpu': torch.cuda.get_device_name(device) if device.type == 'cuda' else None}
     json.dump(config, open(os.path.join(out, 'config.json'), 'w'), indent=2)
     print(f'{run_name}: hidden={hidden}, {n_params:,} trainable parameters, device={device}')
 
     # Same seeds per split as train_fmpe.py (the draws differ: c comes first).
     t = time.time()
-    x_tr, y_tr, c_tr = (torch.from_numpy(a)
-                        for a in make_conditional_dataset(args.problem, args.n_train, 10_000 + args.seed,
-                                                         prior_range, args.nominal_fraction))
-    x_va, y_va, c_va = (torch.from_numpy(a).to(device)
-                        for a in make_conditional_dataset(args.problem, args.n_val, 20_000 + args.seed,
-                                                         prior_range, args.nominal_fraction))
+    train_data, val_data = cfmpe_data(args.problem, args.n_train, args.n_val, args.data_seed,
+                                      prior_range, args.nominal_fraction)
+    config['data_sha256'] = {'train': array_sha256(*train_data), 'val': array_sha256(*val_data)}
+    json.dump(config, open(os.path.join(out, 'config.json'), 'w'), indent=2)
+    x_tr, y_tr, c_tr = (torch.from_numpy(a) for a in train_data)
+    x_va, y_va, c_va = (torch.from_numpy(a).to(device) for a in val_data)
     print(f'data generated in {time.time() - t:.0f}s')
 
     model.set_normalization(x_tr, y_tr, c_tr)
