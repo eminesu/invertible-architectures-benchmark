@@ -162,7 +162,7 @@ def curves(s):
     h, lab = ax[0].get_legend_handles_labels()
     h.append(plt.Line2D([], [], ls='none', marker='o', color='0.3', ms=7)); lab.append("each run's last epoch")
     ax[0].legend(h, lab, frameon=False)
-    loss_note = (' (cFMPE: loss over its prior family)' if s['kind'] == 'cfmpe' else '')
+    loss_note = ('\n(cFMPE: loss over its prior family)' if s['kind'] == 'cfmpe' else '')
     fig.suptitle(f'Training length under the cosine schedule\n{title}, training seed 0; validation set = '
                  f'20,000 held-out samples{loss_note}', fontsize=11)
     fig.tight_layout()

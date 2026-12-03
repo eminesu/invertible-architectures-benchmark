@@ -1,0 +1,98 @@
+{
+  "benchmark": "fr3_6d",
+  "model": "fr3_6d_cfmpe_e300_s0_width1-1-1-1-1-1-1_eulerx64",
+  "n_conditions": 1000,
+  "n_samples": 1000,
+  "n_gt_min": 1000,
+  "err_post": {
+    "mean": 0.018088450338505258,
+    "mean_clamped": 0.018088450338505258,
+    "median": 0.00859101727143144,
+    "q1": 0.004680809470180944,
+    "q3": 0.01786794448247686,
+    "max": 0.5307980107784762,
+    "n_finite": 1000
+  },
+  "err_post_biased": {
+    "mean": 0.02369498087278543,
+    "mean_clamped": 0.02369498087278543,
+    "median": 0.014185120139533186,
+    "q1": 0.010315160610034402,
+    "q3": 0.02336961790280065,
+    "max": 0.5357343741810083,
+    "n_finite": 1000
+  },
+  "err_resim": {
+    "mean": 0.0022635982763683604,
+    "mean_clamped": 0.0022635982763683604,
+    "median": 0.0007203240616001456,
+    "q1": 0.0003976772400648119,
+    "q3": 0.001488939780666929,
+    "max": 0.2977172203924272,
+    "n_finite": 1000
+  },
+  "resim_failed_fraction": 0.0,
+  "inference_seconds": 112.84464840000146,
+  "inference_ms_per_condition": 112.84464840000146,
+  "clamp": 10.0,
+  "evaluation_scope": "full",
+  "gt_options": {},
+  "gt_sha256": "711109df632d22444df9f80fbe87ac994d71687e44c6b6796eddaa4777c01063",
+  "pos_err_mm": {
+    "median": 3.0400273630204744,
+    "mean": 4.275426961108959,
+    "p95": 11.334591830360424
+  },
+  "rot_err_deg": {
+    "median": 0.6903476458001248,
+    "mean": 1.0518419028765493,
+    "p95": 2.76916877225511
+  },
+  "success_rate": {
+    "1mm_1deg": 0.07854,
+    "10mm_5deg": 0.894583
+  },
+  "joint_limit_violation_fraction": 0.052705,
+  "coverage": {
+    "delta_rad": 0.1,
+    "median": 0.987,
+    "mean": 0.975121,
+    "p95": 1.0
+  },
+  "method": "euler",
+  "steps": 64,
+  "nfe": 64,
+  "n_params": 2988817,
+  "device": "cuda",
+  "split": "test",
+  "family": "CFMPE",
+  "prior_range": [
+    0.5,
+    1.0
+  ],
+  "nominal_fraction": 0.25,
+  "training": {
+    "seed": 0,
+    "n_train": 1000000,
+    "n_val": 20000,
+    "epochs": 300,
+    "batch_size": 1000,
+    "param_budget": 3000000,
+    "lr": 0.001,
+    "weight_decay": 1e-05,
+    "blocks": 6,
+    "alpha": 1.0,
+    "sigma_min": 0.0001
+  },
+  "evaluation_seed": 0,
+  "prior_params_evaluated": [
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0
+  ],
+  "n_redrawn_nonfinite": 0
+}
