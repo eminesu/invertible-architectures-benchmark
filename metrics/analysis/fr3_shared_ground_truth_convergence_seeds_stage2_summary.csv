@@ -1,0 +1,3 @@
+pair,model,task,chosen_epochs,stop_reason,train_seconds_total
+stage 1,"FMPE α = 1, 3M",fr3_6d,300,"reached 300; 300 still a clear gain, may not be converged",
+1,"FMPE α = 1, 3M",fr3_5d,300,"reached 300; 300 still a clear gain, may not be converged",5196.12438583374
