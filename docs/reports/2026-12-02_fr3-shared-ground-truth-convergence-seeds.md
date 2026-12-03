@@ -378,6 +378,8 @@ cFMPE uses 75 → 100 → 150 → 200 → 300. Every setting comes from the comm
 - **Pair 1, FMPE α = 1 3M, fr3_5d: 300 epochs; every step was a clear gain, and 300 may not be
   converged.**
 - **Pair 2, FMPE α = 0 3M, fr3_6d: 200 epochs; stopped for overfitting at 300.**
+- **Pair 3, FMPE α = 0 3M, fr3_5d: 200 epochs; the ladder reached 300, but 300 vs 200 is only better
+  beyond noise, not a clear gain.**
 
 **Overfitting rule, a tolerance added after pair 1 (your decision).** In pair 1's 300-epoch run, the
 lowest validation loss is at epoch 299 (4.5105951), not epoch 300 (4.5105963). The difference is
@@ -400,6 +402,7 @@ difference is the noise used to judge each rung.
 |---|---|---|---|---|---|---|---|
 | 1 | FMPE α = 1 3M | fr3_5d | 0.003146 / 0.003164 | 0.58% | 3.127 / 3.143 | 0.52% | 0 / 0 |
 | 2 | FMPE α = 0 3M | fr3_6d | 0.022194 / 0.022565 | 1.67% | 7.124 / 7.122 | 0.03% | 0 / 0 |
+| 3 | FMPE α = 0 3M | fr3_5d | 0.003187 / 0.003196 | 0.30% | 4.699 / 4.706 | 0.16% | 0 / 0 |
 
 In every pair so far, the noise is well below the 5% and 10% stop thresholds, so the ladder can resolve
 gains much smaller than a clear gain.
@@ -421,10 +424,15 @@ Changes are against the previous rung.
 | 2 | 100 | 852 s | 4.368 / 4.441 | 0.073 | 100 | 0.018867 | 4.872 | 6.31% | 0 | −15.0% | −31.6% | clear gain |
 | 2 | 200 | 1717 s | 4.299 / 4.420 | 0.121 | 198 (**) | 0.017309 | 3.855 | 5.12% | 0 | −8.3% | −20.9% | clear gain |
 | 2 | 300 | 2597 s | 4.206 / 4.466 | 0.259 | 275 | 0.020810 | 3.605 | 4.85% | 0 | +20.2% | −6.5% | **overfitting** |
+| 3 | 50 | (committed) | 5.584 / 5.626 | 0.043 | 50 | 0.003187 | 4.699 | 6.16% | 0 | – | – | reference |
+| 3 | 100 | 858 s | 5.531 / 5.580 | 0.050 | 100 | 0.002555 | 3.508 | 4.87% | 0 | −19.8% | −25.3% | clear gain |
+| 3 | 200 | 1724 s | 5.500 / 5.556 | 0.056 | 200 | 0.002165 | 2.784 | 3.94% | 0 | −15.3% | −20.6% | clear gain |
+| 3 | 300 | 2605 s | 5.466 / 5.550 | 0.084 | 297 (***) | 0.002115 | 2.532 | 3.50% | 0 | −2.3% | −9.0% | beyond noise |
 
 (*) Within the 10⁻⁴ tolerance: epoch 300 is 1.2 × 10⁻⁶ above epoch 299.
 (**) Within the 10⁻⁴ tolerance: epoch 200 is 3.5 × 10⁻⁵ above epoch 198. Under the literal rule this run
 would also have been flagged, and pair 2's chosen length would have been 100.
+(***) Within the 10⁻⁴ tolerance: epoch 300 is 1.9 × 10⁻⁶ above epoch 297.
 
 Pair 1 shows no problems: losses are finite at every epoch, nothing was redrawn, and the joint-limit
 violation falls at every rung. The gap between validation and training loss stays near 0.03 from 100 to 300
@@ -441,6 +449,13 @@ gain and does not make the step mixed. The train–validation gap doubles at eve
 falling while the validation loss turns up. There are no problems: losses are finite, nothing was redrawn,
 and the joint-limit violation falls at every rung. Empty config diffs again.
 
+Pair 3 slows down at 300 without overfitting. Both metrics are still better beyond noise (Err_post −2.3%
+against a noise of 0.30%, position error −9.0% against 0.16%). Neither reaches a clear gain (5% / 10%), so
+the chosen length is 200, the longest clear gain. The ladder ends at 300, so there is no further rung. The
+gap grows from 0.056 to 0.084 between 200 and 300, faster than before, but the validation loss is still at
+its lowest at the end. The same model on fr3_6d (pair 2) overfits at 300. There are no problems, and the
+config diffs are empty.
+
 ### Table 12: chosen lengths, test (1000 poses)
 
 | pair | model | task | epochs | Err_post | median pos. err. (mm) | joint-limit violation | coverage (median) | redrawn |
@@ -452,11 +467,15 @@ and the joint-limit violation falls at every rung. Empty config diffs again.
 | 2 | FMPE α = 0 3M | fr3_6d | 50 (committed) | 0.023778 | 7.361 | 8.46% | 0.977 | 0 |
 | 2 | FMPE α = 0 3M | fr3_6d | **200 (chosen)** | 0.017947 | 4.036 | 5.84% | 0.991 | 0 |
 | 2 | | | 200 vs 50 | −24.5% | −45.2% | −31.0% | +1.5% | – |
+| 3 | FMPE α = 0 3M | fr3_5d | 50 (committed) | 0.003250 | 4.903 | 6.51% | 0.982 | 0 |
+| 3 | FMPE α = 0 3M | fr3_5d | **200 (chosen)** | 0.002107 | 2.883 | 4.19% | 0.984 | 0 |
+| 3 | | | 200 vs 50 | −35.2% | −41.2% | −35.7% | +0.2% | – |
 
-Test agrees with validation for both pairs. Pair 1's 300-epoch model roughly halves both errors against
+Test agrees with validation for every pair. Pair 1's 300-epoch model roughly halves both errors against
 the committed run. Pair 2's 200-epoch model gains less on Err_post (−25%) than on position error (−45%).
 At its chosen length it is still well behind α = 1 on fr3_6d (stage 1, 300 epochs: test Err_post 0.01309,
-median position error 2.445 mm).
+median position error 2.445 mm). Pair 3's 200-epoch model is also behind α = 1 on fr3_5d (pair 1, 300 epochs:
+Err_post 0.001663, median position error 1.891 mm).
 
 ### Table 13: summary
 
@@ -465,6 +484,7 @@ median position error 2.445 mm).
 | stage 1 | FMPE α = 1 3M | fr3_6d | 300 | reached 300; still a clear gain, may not be converged | – |
 | pair 1 | FMPE α = 1 3M | fr3_5d | 300 | reached 300; still a clear gain, may not be converged | 5196 s |
 | pair 2 | FMPE α = 0 3M | fr3_6d | 200 | overfitting at 300 (val loss turns up after epoch 275; Err_post +20%) | 5166 s |
+| pair 3 | FMPE α = 0 3M | fr3_5d | 200 | reached 300; 300 vs 200 better beyond noise but not a clear gain | 5186 s |
 
 The full table, with all metrics, is in
 `metrics/analysis/fr3_shared_ground_truth_convergence_seeds_stage2_summary.csv`.
@@ -507,6 +527,23 @@ Err_post falls on every pose (0.0245 → 0.0143, 0.0103 → 0.0045, 0.0031 → 0
 position error (10.43 → 5.23, 7.81 → 3.47, 5.18 → 3.00 mm). The clearest change is again on pose 0,
 joints 3 and 5, where the 50-epoch samples put too much mass in the middle of the range.
 
+**Figure B7, pair 3 learning curves.**
+`experiments/figures/fmpe/learning_curves/partb_stage2_learning_curves_fr3_5d_fmpe_a0.{png,svg}`
+
+![Pair 3 learning curves](../../experiments/figures/fmpe/learning_curves/partb_stage2_learning_curves_fr3_5d_fmpe_a0.png)
+
+The 200- and 300-epoch validation curves end almost on top of each other, matching the small 300 vs 200
+step. The 300-epoch training loss still ends lower.
+
+**Figure B8, pair 3 posterior marginals, 50 vs 200 epochs, test poses 0–2.**
+`experiments/figures/fmpe/posterior/partb_stage2_posterior_fr3_5d_fmpe_a0_e200.{png,svg}`
+
+![Pair 3 posterior](../../experiments/figures/fmpe/posterior/partb_stage2_posterior_fr3_5d_fmpe_a0_e200.png)
+
+Err_post falls on every pose (0.0037 → 0.0030, 0.0017 → 0.0007, 0.0001 → −0.0001), and so does the median
+position error (6.28 → 3.99, 5.07 → 2.45, 3.69 → 2.45 mm). The two outlines are close on poses 1 and 2. On
+pose 0, the 50-epoch samples are again too high in the middle of joint 5.
+
 ### Files
 
 - `experiments/run_fr3_partb_stage2.py`: the stage 2 driver. It runs step 0, the ladder, the checks and
@@ -523,4 +560,9 @@ joints 3 and 5, where the 50-epoch samples put too much mass in the middle of th
   `fr3_6d_fmpe_a0_e{100,300}_s0/`: `config.json`, `log.csv` and `summary.json` only.
 - `metrics/results/fr3_6d_fr3_6d_fmpe_a0_s0_partb{,_evalseed1}_eulerx64_val.*`,
   `fr3_6d_fr3_6d_fmpe_a0_e{100,200,300}_s0_eulerx64_val.*`, and `fr3_6d_fr3_6d_fmpe_a0_e200_s0_eulerx64.*`
+  (test).
+- `experiments/runs/fr3_5d_fmpe_a0_e200_s0/`: pair 3's chosen length; `model.pt` is committed.
+  `fr3_5d_fmpe_a0_e{100,300}_s0/`: `config.json`, `log.csv` and `summary.json` only.
+- `metrics/results/fr3_5d_fr3_5d_fmpe_a0_s0_partb{,_evalseed1}_eulerx64_val.*`,
+  `fr3_5d_fr3_5d_fmpe_a0_e{100,200,300}_s0_eulerx64_val.*`, and `fr3_5d_fr3_5d_fmpe_a0_e200_s0_eulerx64.*`
   (test).
