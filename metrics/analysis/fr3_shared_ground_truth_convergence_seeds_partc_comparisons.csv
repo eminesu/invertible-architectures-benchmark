@@ -1,1 +1,3 @@
-
+task,comparison,pair_a,pair_b,metric,mean_a,mean_b,difference_a_minus_b,relative_to_b,larger_seed_range,real_difference
+fr3_6d,FMPE α = 1 vs α = 0 (3M),1,3,err_post_mean,0.012952813762354394,0.018198329382537126,-0.0052455156201827325,-0.28824160228774953,0.00044996518225120033,True
+fr3_6d,FMPE α = 1 vs α = 0 (3M),1,3,pos_err_mm_median,2.438351801880663,4.085000364810372,-1.646648562929709,-0.4030963074359841,0.11950411085789803,True
