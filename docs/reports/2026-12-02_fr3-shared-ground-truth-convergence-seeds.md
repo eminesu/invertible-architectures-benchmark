@@ -775,11 +775,19 @@ the middle.
 
 ## Part C: three model seeds
 
-**Answer.** The seed spread is smaller than the oracle noise in every pair: the largest Err_post range over
-three seeds is 4.87 × 10⁻⁴ (cFMPE on fr3_6d), below 5 × 10⁻⁴. All six model comparisons per task are
-larger than the seed spread on both Err_post and median position error. On fr3_5d, two of the Err_post
-differences (α = 1 vs α = 0 and 3M vs 1M, both about 4.1 × 10⁻⁴) are below the oracle noise, though far
-above the seed range there.
+**Answer.** The seed spread is small: the largest Err_post range over three seeds is 4.87 × 10⁻⁴ (cFMPE on
+fr3_6d), below 5 × 10⁻⁴. All six model comparisons per task are larger than the seed spread on both
+Err_post and median position error.
+
+*Corrected after Part C.* The 5 × 10⁻⁴ used here is a per-pose number, not the uncertainty of a mean: it is
+the upper quartile of the oracle's per-pose Err_post on fr3_6d (q3 = 5.03 × 10⁻⁴; on fr3_5d q3 =
+2.41 × 10⁻⁴, `metrics/results/fr3_*_oracle.json`). The standard error of the oracle's 1000-pose mean,
+recomputed from the per-pose values (`metrics/results/fr3_*_oracle.npz`, key `err_post`, sample std /
+√1000), is 3.39 × 10⁻⁵ on fr3_6d and 1.50 × 10⁻⁵ on fr3_5d. An earlier version of this section called the
+fr3_5d Err_post differences of about 4.1 × 10⁻⁴ "below the oracle noise"; they are below the per-pose q3
+of fr3_6d, but about 27 times the standard error of the oracle's mean on fr3_5d. The seed-range verdicts are
+unchanged, and no measured value changed. A proper test of model differences (a paired bootstrap over poses)
+is left to the later calibration and uncertainty task.
 
 Each pair is one model on one task at its Part B chosen length. Seed 0 is the committed Part B run, and
 its Part B test result is reused, not re-run. Seeds 1 and 2 are new runs with `--data-seed 0`, so all three
@@ -907,9 +915,10 @@ Std is the sample standard deviation (ddof = 1). The Err_post range is max − m
 | 7 | FMPE α = 1 1M | fr3_6d | 300 | 0.016461 ± 0.000110 | 0.000217 | no | 0.006869 ± 0.000096 | 0.002871 ± 0.000090 | 3.066 ± 0.039 (0.071) | 9.269 ± 0.106 | 0.729 ± 0.007 | 2.452 ± 0.033 | 5.58% ± 0.26% | 90.01% ± 0.14% | 7.07% ± 0.04% | 0.993 ± 0.000 | 0 ± 0 |
 | 8 | FMPE α = 1 1M | fr3_5d | 300 | 0.002077 ± 0.000026 | 0.000051 | no | 0.000957 ± 0.000018 | 0.000242 ± 0.000030 | 2.284 ± 0.023 (0.044) | 6.862 ± 0.111 | 0.331 ± 0.003 | 1.053 ± 0.021 | 12.45% ± 0.14% | 94.04% ± 0.12% | 4.75% ± 0.04% | 0.985 ± 0.001 | 0 ± 0 |
 
-No Err_post range exceeds the oracle noise of 5 × 10⁻⁴. On fr3_6d the ranges are 2.2–4.9 × 10⁻⁴
-(1.32%–2.67% of the mean), close to the oracle noise for FMPE α = 0 and cFMPE; on fr3_5d they are
-0.5–0.8 × 10⁻⁴ (2.45%–3.82% of the mean). The median position error moves by at most 0.120 mm between seeds
+No Err_post range exceeds 5 × 10⁻⁴, the per-pose upper quartile of the oracle on fr3_6d (the column
+"> 5 × 10⁻⁴?"). On fr3_6d the ranges are 2.2–4.9 × 10⁻⁴ (1.32%–2.67% of the mean), close to that number for
+FMPE α = 0 and cFMPE; on fr3_5d they are 0.5–0.8 × 10⁻⁴ (2.45%–3.82% of the mean). All of them are larger
+than the standard error of the oracle's 1000-pose mean (3.39 × 10⁻⁵ on fr3_6d, 1.50 × 10⁻⁵ on fr3_5d). The median position error moves by at most 0.120 mm between seeds
 (FMPE α = 0 on fr3_6d). The full table is in `metrics/analysis/fr3_shared_ground_truth_convergence_seeds_partc_summary.csv`.
 
 ### Model comparisons against the seed spread
@@ -936,9 +945,12 @@ Differences are model A minus model B, in the three-seed means; each model is at
 All twelve comparisons pass: on both tasks and both metrics, FMPE α = 1 3M beats FMPE α = 0, the 1M and
 cFMPE by more than the seed spread, by a factor of 5.8 to 14.0. The closest is FMPE α = 1 vs α = 0 on
 fr3_5d, Err_post (0.000415 against a seed range of 0.000072). On fr3_5d two of the Err_post differences,
-α = 1 vs α = 0 and 3M vs 1M (both about 4.1 × 10⁻⁴), are smaller than the oracle noise of 5 × 10⁻⁴, though
-about six times the seed range there; the third (vs cFMPE, 5.8 × 10⁻⁴) is above it. On fr3_6d every
-Err_post difference is at least 7 times the oracle noise. The table is in
+α = 1 vs α = 0 and 3M vs 1M (both about 4.1 × 10⁻⁴), are smaller than the per-pose oracle q3 of fr3_6d
+(5 × 10⁻⁴) and above that of fr3_5d (2.41 × 10⁻⁴); they are about six times the seed range and about 27
+times the standard error of the oracle's mean on fr3_5d (1.50 × 10⁻⁵). On fr3_6d the smallest Err_post
+difference (3M vs 1M, 3.5 × 10⁻³) is about 100 times that standard error (3.39 × 10⁻⁵). These are
+comparisons with the oracle's scoring noise only; the paired bootstrap over poses is left to the later
+calibration and uncertainty task. The table is in
 `metrics/analysis/fr3_shared_ground_truth_convergence_seeds_partc_comparisons.csv`.
 
 ### Files
