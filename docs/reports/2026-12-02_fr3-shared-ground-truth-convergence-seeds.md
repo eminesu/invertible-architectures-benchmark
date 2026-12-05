@@ -772,3 +772,185 @@ the middle.
 - `metrics/results/fr3_5d_fr3_5d_fmpe_p1000000_s0_partb{,_evalseed1}_eulerx64_val.*`,
   `fr3_5d_fr3_5d_fmpe_p1000000_e{100,200,300}_s0_eulerx64_val.*`, and
   `fr3_5d_fr3_5d_fmpe_p1000000_e300_s0_eulerx64.*` (test).
+
+## Part C: three model seeds
+
+**Answer.** The seed spread is smaller than the oracle noise in every pair: the largest Err_post range over
+three seeds is 4.87 × 10⁻⁴ (cFMPE on fr3_6d), below 5 × 10⁻⁴. All six model comparisons per task are
+larger than the seed spread on both Err_post and median position error. On fr3_5d, two of the Err_post
+differences (α = 1 vs α = 0 and 3M vs 1M, both about 4.1 × 10⁻⁴) are below the oracle noise, though far
+above the seed range there.
+
+Each pair is one model on one task at its Part B chosen length. Seed 0 is the committed Part B run, and
+its Part B test result is reused, not re-run. Seeds 1 and 2 are new runs with `--data-seed 0`, so all three
+seeds of a pair train on the same training and validation data and differ only in the model seed. Every
+other setting comes from the seed-0 `config.json`; only `--seed`, `--data-seed` and the run name change.
+Each run is scored on test (1000 poses) with Euler × 64, eval seed 0 and `--redraw-nonfinite`, cFMPE at
+its nominal prior. Every result carries the verified test ground truth (fr3_6d `711109df…`, fr3_5d
+`bf60146d…`). No calibration was run in Part C. The cosine schedule (the default) was used throughout.
+
+Each model is at its own chosen length: FMPE α = 0 at 200 epochs, every other model at 300.
+
+**C1.** `experiments/train_fmpe.py` and `experiments/train_conditional_fmpe.py` take `--data-seed`
+(default: `--seed`). The training data use seed 10000 + data seed, the validation data 20000 + data seed,
+which is what both scripts did before with the model seed. `config.json` now records `seed`, `data_seed`
+and the sha256 of the training and validation arrays (`data_sha256`).
+
+**C2, default check.** For the four seed-0 runs below, the training and validation data were rebuilt
+without training, in three ways: with the new code and no `--data-seed`, with `--data-seed 0`, and with the
+call the scripts made before the change. All three builds are identical for every run. As evidence that
+this is the data the runs trained on, the normalization buffers (x and y mean and std) stored in each run's
+`model.pt` were recomputed from the rebuilt training data; they match exactly, with a largest absolute
+difference of 0.
+
+| seed-0 run | training sha256 | validation sha256 | three builds identical | normalization exact |
+|---|---|---|---|---|
+| `fr3_6d_fmpe_e300_s0` | `ad55692ddf09…` | `15f51f1bee0b…` | yes | yes |
+| `fr3_5d_fmpe_e300_s0` | `baea209ab96d…` | `909faa33ccb7…` | yes | yes |
+| `fr3_6d_cfmpe_e300_s0` | `10314788fd0f…` | `0ee2712cee6c…` | yes | yes |
+| `fr3_5d_cfmpe_e300_s0` | `479e1be6f9fd…` | `c93823ca5536…` | yes | yes |
+
+### Table 14: data identity
+
+| pair | model | task | model seed | data seed | training sha256 | validation sha256 | identical to seed 0 |
+|---|---|---|---|---|---|---|---|
+| 1 | FMPE α = 1 3M | fr3_6d | 0 | 0 | `ad55692ddf09…` | `15f51f1bee0b…` | yes |
+| 1 | FMPE α = 1 3M | fr3_6d | 1 | 0 | `ad55692ddf09…` | `15f51f1bee0b…` | yes |
+| 1 | FMPE α = 1 3M | fr3_6d | 2 | 0 | `ad55692ddf09…` | `15f51f1bee0b…` | yes |
+| 2 | FMPE α = 1 3M | fr3_5d | 0 | 0 | `baea209ab96d…` | `909faa33ccb7…` | yes |
+| 2 | FMPE α = 1 3M | fr3_5d | 1 | 0 | `baea209ab96d…` | `909faa33ccb7…` | yes |
+| 2 | FMPE α = 1 3M | fr3_5d | 2 | 0 | `baea209ab96d…` | `909faa33ccb7…` | yes |
+| 3 | FMPE α = 0 3M | fr3_6d | 0 | 0 | `ad55692ddf09…` | `15f51f1bee0b…` | yes |
+| 3 | FMPE α = 0 3M | fr3_6d | 1 | 0 | `ad55692ddf09…` | `15f51f1bee0b…` | yes |
+| 3 | FMPE α = 0 3M | fr3_6d | 2 | 0 | `ad55692ddf09…` | `15f51f1bee0b…` | yes |
+| 4 | FMPE α = 0 3M | fr3_5d | 0 | 0 | `baea209ab96d…` | `909faa33ccb7…` | yes |
+| 4 | FMPE α = 0 3M | fr3_5d | 1 | 0 | `baea209ab96d…` | `909faa33ccb7…` | yes |
+| 4 | FMPE α = 0 3M | fr3_5d | 2 | 0 | `baea209ab96d…` | `909faa33ccb7…` | yes |
+| 5 | cFMPE | fr3_6d | 0 | 0 | `10314788fd0f…` | `0ee2712cee6c…` | yes |
+| 5 | cFMPE | fr3_6d | 1 | 0 | `10314788fd0f…` | `0ee2712cee6c…` | yes |
+| 5 | cFMPE | fr3_6d | 2 | 0 | `10314788fd0f…` | `0ee2712cee6c…` | yes |
+| 6 | cFMPE | fr3_5d | 0 | 0 | `479e1be6f9fd…` | `c93823ca5536…` | yes |
+| 6 | cFMPE | fr3_5d | 1 | 0 | `479e1be6f9fd…` | `c93823ca5536…` | yes |
+| 6 | cFMPE | fr3_5d | 2 | 0 | `479e1be6f9fd…` | `c93823ca5536…` | yes |
+| 7 | FMPE α = 1 1M | fr3_6d | 0 | 0 | `ad55692ddf09…` | `15f51f1bee0b…` | yes |
+| 7 | FMPE α = 1 1M | fr3_6d | 1 | 0 | `ad55692ddf09…` | `15f51f1bee0b…` | yes |
+| 7 | FMPE α = 1 1M | fr3_6d | 2 | 0 | `ad55692ddf09…` | `15f51f1bee0b…` | yes |
+| 8 | FMPE α = 1 1M | fr3_5d | 0 | 0 | `baea209ab96d…` | `909faa33ccb7…` | yes |
+| 8 | FMPE α = 1 1M | fr3_5d | 1 | 0 | `baea209ab96d…` | `909faa33ccb7…` | yes |
+| 8 | FMPE α = 1 1M | fr3_5d | 2 | 0 | `baea209ab96d…` | `909faa33ccb7…` | yes |
+
+All 24 runs trained on their pair's seed-0 data. The seed-0 hashes are of the data rebuilt by the new code
+(C2); the hashes of seeds 1 and 2 are the ones their own training run recorded in `config.json`. The three
+FMPE models on a task share one data set; cFMPE draws its own, over the prior family. Full hashes are in
+`metrics/analysis/fr3_shared_ground_truth_convergence_seeds_partc_data.csv`.
+
+### Table 15: per-seed test results
+
+Train time is in seconds on the RTX 3060 Laptop, with the GPU not shared; seed 0's is its Part B time.
+Losses are those of the last epoch; the gap is validation minus training. cFMPE losses are over the prior
+family and cannot be compared with FMPE losses. Err_post and Err_resim are means over the test poses
+(Err_post med. is the median); position (mm) and rotation (°) errors are the median and p95 over all
+samples. JLV is the joint-limit violation rate, cov. the median coverage, redr. the number of redrawn
+samples.
+
+| pair | model | task | seed | train (s) | train / val loss | gap | lowest-val epoch | flag | Err_post | Err_post med. | Err_resim | pos. med. | pos. p95 | rot. med. | rot. p95 | 1 mm/1° | 10 mm/5° | JLV | cov. | redr. |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | FMPE α = 1 3M | fr3_6d | 0 | 2613 | 3.144 / 3.201 | 0.058 | 300 | no | 0.013090 | 0.005338 | 0.001182 | 2.445 | 6.813 | 0.569 | 1.716 | 9.83% | 94.03% | 4.88% | 0.995 | 0 |
+| 1 | FMPE α = 1 3M | fr3_6d | 1 | 2542 | 3.146 / 3.196 | 0.049 | 299 | no | 0.012930 | 0.005202 | 0.001188 | 2.431 | 6.795 | 0.564 | 1.699 | 9.96% | 94.00% | 4.89% | 0.995 | 0 |
+| 1 | FMPE α = 1 3M | fr3_6d | 2 | 2541 | 3.145 / 3.202 | 0.057 | 299 | no | 0.012839 | 0.005338 | 0.001169 | 2.439 | 6.786 | 0.568 | 1.744 | 9.98% | 93.99% | 4.88% | 0.995 | 0 |
+| 2 | FMPE α = 1 3M | fr3_5d | 0 | 2597 | 4.482 / 4.511 | 0.029 | 299 | no | 0.001663 | 0.000739 | 0.000152 | 1.891 | 5.436 | 0.276 | 0.828 | 18.18% | 96.07% | 3.37% | 0.984 | 0 |
+| 2 | FMPE α = 1 3M | fr3_5d | 1 | 2548 | 4.482 / 4.507 | 0.025 | 300 | no | 0.001635 | 0.000748 | 0.000140 | 1.890 | 5.367 | 0.275 | 0.815 | 18.10% | 96.14% | 3.33% | 0.985 | 0 |
+| 2 | FMPE α = 1 3M | fr3_5d | 2 | 2542 | 4.479 / 4.513 | 0.034 | 299 | no | 0.001698 | 0.000798 | 0.000153 | 1.921 | 5.546 | 0.279 | 0.847 | 17.71% | 95.95% | 3.44% | 0.984 | 0 |
+| 3 | FMPE α = 0 3M | fr3_6d | 0 | 1717 | 4.299 / 4.420 | 0.121 | 198 | no | 0.017947 | 0.008136 | 0.002979 | 4.036 | 11.737 | 1.010 | 3.183 | 2.32% | 87.49% | 5.84% | 0.991 | 0 |
+| 3 | FMPE α = 0 3M | fr3_6d | 1 | 1702 | 4.297 / 4.419 | 0.122 | 198 | no | 0.018252 | 0.008176 | 0.002927 | 4.064 | 11.799 | 0.986 | 3.173 | 2.37% | 87.44% | 5.84% | 0.991 | 0 |
+| 3 | FMPE α = 0 3M | fr3_6d | 2 | 1697 | 4.295 / 4.427 | 0.132 | 197 | yes¹ | 0.018397 | 0.007992 | 0.002889 | 4.156 | 12.183 | 1.026 | 3.196 | 2.22% | 86.67% | 5.93% | 0.991 | 0 |
+| 4 | FMPE α = 0 3M | fr3_5d | 0 | 1724 | 5.500 / 5.556 | 0.056 | 200 | no | 0.002107 | 0.000923 | 0.000341 | 2.883 | 8.495 | 0.440 | 1.438 | 7.28% | 93.43% | 4.19% | 0.984 | 0 |
+| 4 | FMPE α = 0 3M | fr3_5d | 1 | 1696 | 5.498 / 5.556 | 0.058 | 198 | no | 0.002035 | 0.000918 | 0.000355 | 2.933 | 8.505 | 0.449 | 1.442 | 6.89% | 93.44% | 4.21% | 0.983 | 0 |
+| 4 | FMPE α = 0 3M | fr3_5d | 2 | 1692 | 5.497 / 5.554 | 0.057 | 198 | no | 0.002098 | 0.000936 | 0.000343 | 2.970 | 8.625 | 0.451 | 1.447 | 6.90% | 93.30% | 4.25% | 0.984 | 0 |
+| 5 | cFMPE | fr3_6d | 0 | 2513 | 2.317 / 2.369 | 0.052 | 300 | no | 0.018088 | 0.008591 | 0.002264 | 3.040 | 11.335 | 0.690 | 2.769 | 7.85% | 89.46% | 5.27% | 0.987 | 0 |
+| 5 | cFMPE | fr3_6d | 1 | 2491 | 2.328 / 2.366 | 0.039 | 299 | no | 0.018109 | 0.009517 | 0.002390 | 2.987 | 11.368 | 0.685 | 2.805 | 7.99% | 89.46% | 5.25% | 0.987 | 0 |
+| 5 | cFMPE | fr3_6d | 2 | 2473 | 2.322 / 2.375 | 0.053 | 295 | yes¹ | 0.018576 | 0.008982 | 0.002309 | 3.003 | 11.315 | 0.689 | 2.715 | 7.81% | 89.59% | 5.14% | 0.988 | 0 |
+| 6 | cFMPE | fr3_5d | 0 | 2454 | 3.756 / 3.811 | 0.055 | 300 | no | 0.002253 | 0.001090 | 0.000319 | 2.161 | 7.918 | 0.310 | 1.283 | 16.53% | 94.39% | 3.59% | 0.982 | 0 |
+| 6 | cFMPE | fr3_5d | 1 | 2488 | 3.764 / 3.801 | 0.037 | 297 | no | 0.002209 | 0.001132 | 0.000342 | 2.139 | 7.907 | 0.311 | 1.277 | 16.85% | 94.33% | 3.67% | 0.982 | 0 |
+| 6 | cFMPE | fr3_5d | 2 | 2529 | 3.758 / 3.813 | 0.055 | 298 | no | 0.002287 | 0.001145 | 0.000350 | 2.151 | 7.967 | 0.312 | 1.272 | 16.33% | 94.38% | 3.59% | 0.982 | 0 |
+| 7 | FMPE α = 1 1M | fr3_6d | 0 | 2125 | 3.227 / 3.264 | 0.036 | 300 | no | 0.016363 | 0.006968 | 0.002975 | 3.111 | 9.345 | 0.736 | 2.490 | 5.31% | 89.93% | 7.09% | 0.993 | 0 |
+| 7 | FMPE α = 1 1M | fr3_6d | 1 | 2383 | 3.228 / 3.257 | 0.029 | 299 | no | 0.016579 | 0.006777 | 0.002828 | 3.047 | 9.314 | 0.724 | 2.429 | 5.82% | 89.93% | 7.10% | 0.993 | 0 |
+| 7 | FMPE α = 1 1M | fr3_6d | 2 | 2385 | 3.224 / 3.260 | 0.036 | 296 | no | 0.016442 | 0.006861 | 0.002811 | 3.040 | 9.147 | 0.728 | 2.436 | 5.61% | 90.17% | 7.02% | 0.993 | 0 |
+| 8 | FMPE α = 1 1M | fr3_5d | 0 | 2060 | 4.522 / 4.542 | 0.020 | 300 | no | 0.002073 | 0.000977 | 0.000254 | 2.258 | 6.736 | 0.328 | 1.041 | 12.61% | 94.15% | 4.71% | 0.985 | 0 |
+| 8 | FMPE α = 1 1M | fr3_5d | 1 | 2339 | 4.527 / 4.544 | 0.016 | 300 | no | 0.002105 | 0.000943 | 0.000263 | 2.292 | 6.946 | 0.334 | 1.078 | 12.40% | 93.92% | 4.80% | 0.985 | 0 |
+| 8 | FMPE α = 1 1M | fr3_5d | 2 | 2347 | 4.519 / 4.544 | 0.025 | 296 | no | 0.002054 | 0.000950 | 0.000207 | 2.302 | 6.904 | 0.331 | 1.041 | 12.34% | 94.04% | 4.73% | 0.984 | 0 |
+
+¹ pair 3, seed 2: lowest val loss at epoch 197, not 200 (last epoch 1.36e-04 above it, tolerance 0.0001); pair 5, seed 2: lowest val loss at epoch 295, not 300 (last epoch 1.85e-04 above it, tolerance 0.0001).
+
+Two of the 16 new runs are flagged, both only just over the 10⁻⁴ tolerance (by 0.36 × 10⁻⁴ and
+0.85 × 10⁻⁴); following the rule, they were flagged and not retrained, and they are kept in every table.
+No loss became non-finite, no loss spike failed to recover, no sample was redrawn, and every new
+`config.json` differs from its seed-0 one only in the seed, the data seed and the run name. The 16 new runs
+trained for 36,396 s (10.1 h) in total. The new 1M runs took 2339–2385 s against 2060–2125 s for their
+seed-0 runs in Part B, about 12% longer with the same settings and the GPU not
+shared; the cause was not established. The first attempt at pair 5, seed 1 stopped at epoch 3 when the
+session running it ended; it was set aside unfinished, not committed, and the seed was trained again from
+the start. The table shows only the complete run.
+
+### Table 16: seed summary (mean ± std over the three seeds)
+
+Std is the sample standard deviation (ddof = 1). The Err_post range is max − min over the three seeds.
+
+| pair | model | task | epochs | Err_post | Err_post range | > 5 × 10⁻⁴? | Err_post med. | Err_resim | pos. med. (range) | pos. p95 | rot. med. | rot. p95 | 1 mm/1° | 10 mm/5° | JLV | cov. | redr. |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | FMPE α = 1 3M | fr3_6d | 300 | 0.012953 ± 0.000127 | 0.000251 | no | 0.005293 ± 0.000078 | 0.001180 ± 0.000010 | 2.438 ± 0.007 (0.014) | 6.798 ± 0.014 | 0.567 ± 0.003 | 1.720 ± 0.023 | 9.92% ± 0.08% | 94.01% ± 0.02% | 4.88% ± 0.01% | 0.995 ± 0.000 | 0 ± 0 |
+| 2 | FMPE α = 1 3M | fr3_5d | 300 | 0.001665 ± 0.000032 | 0.000064 | no | 0.000762 ± 0.000032 | 0.000149 ± 0.000007 | 1.901 ± 0.018 (0.031) | 5.450 ± 0.091 | 0.277 ± 0.002 | 0.830 ± 0.016 | 18.00% ± 0.25% | 96.05% ± 0.10% | 3.38% ± 0.05% | 0.984 ± 0.001 | 0 ± 0 |
+| 3 | FMPE α = 0 3M | fr3_6d | 200 | 0.018198 ± 0.000230 | 0.000450 | no | 0.008101 ± 0.000096 | 0.002931 ± 0.000045 | 4.085 ± 0.063 (0.120) | 11.906 ± 0.242 | 1.007 ± 0.020 | 3.184 ± 0.012 | 2.30% ± 0.08% | 87.20% ± 0.46% | 5.87% ± 0.05% | 0.991 ± 0.000 | 0 ± 0 |
+| 4 | FMPE α = 0 3M | fr3_5d | 200 | 0.002080 ± 0.000039 | 0.000072 | no | 0.000926 ± 0.000009 | 0.000346 ± 0.000008 | 2.929 ± 0.044 (0.088) | 8.541 ± 0.072 | 0.447 ± 0.006 | 1.442 ± 0.004 | 7.02% ± 0.22% | 93.39% ± 0.08% | 4.22% ± 0.03% | 0.984 ± 0.001 | 0 ± 0 |
+| 5 | cFMPE | fr3_6d | 300 | 0.018258 ± 0.000276 | 0.000487 | no | 0.009030 ± 0.000465 | 0.002321 ± 0.000064 | 3.010 ± 0.027 (0.053) | 11.339 ± 0.027 | 0.688 ± 0.003 | 2.763 ± 0.045 | 7.89% ± 0.09% | 89.50% ± 0.08% | 5.22% ± 0.07% | 0.987 ± 0.001 | 0 ± 0 |
+| 6 | cFMPE | fr3_5d | 300 | 0.002249 ± 0.000039 | 0.000078 | no | 0.001122 ± 0.000029 | 0.000337 ± 0.000016 | 2.150 ± 0.011 (0.023) | 7.931 ± 0.032 | 0.311 ± 0.001 | 1.277 ± 0.005 | 16.57% ± 0.26% | 94.37% ± 0.03% | 3.62% ± 0.04% | 0.982 ± 0.000 | 0 ± 0 |
+| 7 | FMPE α = 1 1M | fr3_6d | 300 | 0.016461 ± 0.000110 | 0.000217 | no | 0.006869 ± 0.000096 | 0.002871 ± 0.000090 | 3.066 ± 0.039 (0.071) | 9.269 ± 0.106 | 0.729 ± 0.007 | 2.452 ± 0.033 | 5.58% ± 0.26% | 90.01% ± 0.14% | 7.07% ± 0.04% | 0.993 ± 0.000 | 0 ± 0 |
+| 8 | FMPE α = 1 1M | fr3_5d | 300 | 0.002077 ± 0.000026 | 0.000051 | no | 0.000957 ± 0.000018 | 0.000242 ± 0.000030 | 2.284 ± 0.023 (0.044) | 6.862 ± 0.111 | 0.331 ± 0.003 | 1.053 ± 0.021 | 12.45% ± 0.14% | 94.04% ± 0.12% | 4.75% ± 0.04% | 0.985 ± 0.001 | 0 ± 0 |
+
+No Err_post range exceeds the oracle noise of 5 × 10⁻⁴. On fr3_6d the ranges are 2.2–4.9 × 10⁻⁴
+(1.32%–2.67% of the mean), close to the oracle noise for FMPE α = 0 and cFMPE; on fr3_5d they are
+0.5–0.8 × 10⁻⁴ (2.45%–3.82% of the mean). The median position error moves by at most 0.120 mm between seeds
+(FMPE α = 0 on fr3_6d). The full table is in `metrics/analysis/fr3_shared_ground_truth_convergence_seeds_partc_summary.csv`.
+
+### Model comparisons against the seed spread
+
+A difference counts as real only if it is larger than the larger of the two models' seed ranges (Table 16).
+Differences are model A minus model B, in the three-seed means; each model is at its own chosen length
+(FMPE α = 0 at 200 epochs, the others at 300).
+
+| task | comparison (A vs B) | metric | A | B | A − B | relative to B | larger seed range | difference / range | real? |
+|---|---|---|---|---|---|---|---|---|---|
+| fr3_6d | FMPE α = 1 vs α = 0 (3M) | Err_post | 0.012953 | 0.018198 | −0.005246 | −28.8% | 0.000450 | 11.7× | yes |
+| fr3_6d | FMPE α = 1 vs α = 0 (3M) | median pos. err. (mm) | 2.438 | 4.085 | −1.647 | −40.3% | 0.120 | 13.8× | yes |
+| fr3_6d | FMPE α = 1: 3M vs 1M | Err_post | 0.012953 | 0.016461 | −0.003509 | −21.3% | 0.000251 | 14.0× | yes |
+| fr3_6d | FMPE α = 1: 3M vs 1M | median pos. err. (mm) | 2.438 | 3.066 | −0.628 | −20.5% | 0.071 | 8.9× | yes |
+| fr3_6d | FMPE α = 1 (3M) vs cFMPE | Err_post | 0.012953 | 0.018258 | −0.005305 | −29.1% | 0.000487 | 10.9× | yes |
+| fr3_6d | FMPE α = 1 (3M) vs cFMPE | median pos. err. (mm) | 2.438 | 3.010 | −0.572 | −19.0% | 0.053 | 10.8× | yes |
+| fr3_5d | FMPE α = 1 vs α = 0 (3M) | Err_post | 0.001665 | 0.002080 | −0.000415 | −19.9% | 0.000072 | 5.8× | yes |
+| fr3_5d | FMPE α = 1 vs α = 0 (3M) | median pos. err. (mm) | 1.901 | 2.929 | −1.028 | −35.1% | 0.088 | 11.7× | yes |
+| fr3_5d | FMPE α = 1: 3M vs 1M | Err_post | 0.001665 | 0.002077 | −0.000412 | −19.8% | 0.000064 | 6.5× | yes |
+| fr3_5d | FMPE α = 1: 3M vs 1M | median pos. err. (mm) | 1.901 | 2.284 | −0.383 | −16.8% | 0.044 | 8.7× | yes |
+| fr3_5d | FMPE α = 1 (3M) vs cFMPE | Err_post | 0.001665 | 0.002249 | −0.000584 | −26.0% | 0.000078 | 7.5× | yes |
+| fr3_5d | FMPE α = 1 (3M) vs cFMPE | median pos. err. (mm) | 1.901 | 2.150 | −0.249 | −11.6% | 0.031 | 8.0× | yes |
+
+All twelve comparisons pass: on both tasks and both metrics, FMPE α = 1 3M beats FMPE α = 0, the 1M and
+cFMPE by more than the seed spread, by a factor of 5.8 to 14.0. The closest is FMPE α = 1 vs α = 0 on
+fr3_5d, Err_post (0.000415 against a seed range of 0.000072). On fr3_5d two of the Err_post differences,
+α = 1 vs α = 0 and 3M vs 1M (both about 4.1 × 10⁻⁴), are smaller than the oracle noise of 5 × 10⁻⁴, though
+about six times the seed range there; the third (vs cFMPE, 5.8 × 10⁻⁴) is above it. On fr3_6d every
+Err_post difference is at least 7 times the oracle noise. The table is in
+`metrics/analysis/fr3_shared_ground_truth_convergence_seeds_partc_comparisons.csv`.
+
+### Files
+
+- `experiments/train_fmpe.py`, `experiments/train_conditional_fmpe.py`: `--data-seed` and `data_sha256` (C1).
+- `experiments/check_fr3_partc_data_seed.py` and
+  `metrics/analysis/fr3_shared_ground_truth_convergence_seeds_partc_c2_data_check.json`: the C2 check.
+- `experiments/run_fr3_partc.py`: trains, checks and scores one pair (`run_fr3_partc.py N`); writes
+  `metrics/analysis/fr3_shared_ground_truth_convergence_seeds_partc_pair{1..8}.json`.
+- `experiments/fr3_partc_report.py`: writes
+  `metrics/analysis/fr3_shared_ground_truth_convergence_seeds_partc_{data,seeds,summary,comparisons}.csv`.
+- `experiments/runs/<seed-0 run minus _s0>_s{1,2}_d0/`, 16 runs: `config.json`, `log.csv`, `summary.json`
+  and `model.pt` are committed for every one.
+- `metrics/results/<task>_<run>_eulerx64.*` (FMPE) and `<task>_<run>_width1-1-1-1-1-1-1_eulerx64.*` (cFMPE):
+  the test results of the 16 new runs.
