@@ -1,0 +1,129 @@
+{
+  "runs": [
+    {
+      "run": "fr3_6d_fmpe_e300_s0",
+      "builds": {
+        "no --data-seed": {
+          "data_seed": 0,
+          "model_seed": 0,
+          "train": "ad55692ddf0900ca246a18fd332a36d0bd28158acbdcc18847e7e58ce7578829",
+          "val": "15f51f1bee0b66a8d6a7dd3bfab1feaf7a81c4d3b502488ff37ee464910e3608"
+        },
+        "--data-seed 0": {
+          "data_seed": 0,
+          "model_seed": 0,
+          "train": "ad55692ddf0900ca246a18fd332a36d0bd28158acbdcc18847e7e58ce7578829",
+          "val": "15f51f1bee0b66a8d6a7dd3bfab1feaf7a81c4d3b502488ff37ee464910e3608"
+        },
+        "before --data-seed": {
+          "data_seed": null,
+          "model_seed": 0,
+          "train": "ad55692ddf0900ca246a18fd332a36d0bd28158acbdcc18847e7e58ce7578829",
+          "val": "15f51f1bee0b66a8d6a7dd3bfab1feaf7a81c4d3b502488ff37ee464910e3608"
+        }
+      },
+      "all_identical": true,
+      "normalization_max_abs_diff_vs_model_pt": {
+        "x_mean": 0.0,
+        "x_std": 0.0,
+        "y_mean": 0.0,
+        "y_std": 0.0
+      },
+      "normalization_exact": true
+    },
+    {
+      "run": "fr3_5d_fmpe_e300_s0",
+      "builds": {
+        "no --data-seed": {
+          "data_seed": 0,
+          "model_seed": 0,
+          "train": "baea209ab96dd0fc3856229ff492111882f92650fa435cd90d5ede729baa95da",
+          "val": "909faa33ccb726d392cf7253af7acdf176db20f0b1e15e507529ce91fd86c201"
+        },
+        "--data-seed 0": {
+          "data_seed": 0,
+          "model_seed": 0,
+          "train": "baea209ab96dd0fc3856229ff492111882f92650fa435cd90d5ede729baa95da",
+          "val": "909faa33ccb726d392cf7253af7acdf176db20f0b1e15e507529ce91fd86c201"
+        },
+        "before --data-seed": {
+          "data_seed": null,
+          "model_seed": 0,
+          "train": "baea209ab96dd0fc3856229ff492111882f92650fa435cd90d5ede729baa95da",
+          "val": "909faa33ccb726d392cf7253af7acdf176db20f0b1e15e507529ce91fd86c201"
+        }
+      },
+      "all_identical": true,
+      "normalization_max_abs_diff_vs_model_pt": {
+        "x_mean": 0.0,
+        "x_std": 0.0,
+        "y_mean": 0.0,
+        "y_std": 0.0
+      },
+      "normalization_exact": true
+    },
+    {
+      "run": "fr3_6d_cfmpe_e300_s0",
+      "builds": {
+        "no --data-seed": {
+          "data_seed": 0,
+          "model_seed": 0,
+          "train": "10314788fd0f2d322b0670b9466f43306ef696472679c73344038a44a9531673",
+          "val": "0ee2712cee6c80a197042f62e311867fd0176f4ef138905551f825c0f170e3a0"
+        },
+        "--data-seed 0": {
+          "data_seed": 0,
+          "model_seed": 0,
+          "train": "10314788fd0f2d322b0670b9466f43306ef696472679c73344038a44a9531673",
+          "val": "0ee2712cee6c80a197042f62e311867fd0176f4ef138905551f825c0f170e3a0"
+        },
+        "before --data-seed": {
+          "data_seed": null,
+          "model_seed": 0,
+          "train": "10314788fd0f2d322b0670b9466f43306ef696472679c73344038a44a9531673",
+          "val": "0ee2712cee6c80a197042f62e311867fd0176f4ef138905551f825c0f170e3a0"
+        }
+      },
+      "all_identical": true,
+      "normalization_max_abs_diff_vs_model_pt": {
+        "x_mean": 0.0,
+        "x_std": 0.0,
+        "y_mean": 0.0,
+        "y_std": 0.0
+      },
+      "normalization_exact": true
+    },
+    {
+      "run": "fr3_5d_cfmpe_e300_s0",
+      "builds": {
+        "no --data-seed": {
+          "data_seed": 0,
+          "model_seed": 0,
+          "train": "479e1be6f9fda03dbda80647d352eac647fd78cfb711847757b0fe13bd337a24",
+          "val": "c93823ca5536692b0eda82daa840d9a2ba9d1b4be300cc093834ec6c728ea043"
+        },
+        "--data-seed 0": {
+          "data_seed": 0,
+          "model_seed": 0,
+          "train": "479e1be6f9fda03dbda80647d352eac647fd78cfb711847757b0fe13bd337a24",
+          "val": "c93823ca5536692b0eda82daa840d9a2ba9d1b4be300cc093834ec6c728ea043"
+        },
+        "before --data-seed": {
+          "data_seed": null,
+          "model_seed": 0,
+          "train": "479e1be6f9fda03dbda80647d352eac647fd78cfb711847757b0fe13bd337a24",
+          "val": "c93823ca5536692b0eda82daa840d9a2ba9d1b4be300cc093834ec6c728ea043"
+        }
+      },
+      "all_identical": true,
+      "normalization_max_abs_diff_vs_model_pt": {
+        "x_mean": 0.0,
+        "x_std": 0.0,
+        "y_mean": 0.0,
+        "y_std": 0.0
+      },
+      "normalization_exact": true
+    }
+  ],
+  "all_identical": true
+}

@@ -1,0 +1,28 @@
+{
+  "problem": "fr3_6d",
+  "blocks": 6,
+  "hidden": null,
+  "param_budget": 10000000,
+  "activation": "silu",
+  "sigma_min": 0.0001,
+  "alpha": 1.0,
+  "n_train": 1000000,
+  "n_val": 20000,
+  "epochs": 300,
+  "batch_size": 1000,
+  "lr": 0.001,
+  "weight_decay": 1e-05,
+  "grad_clip": 10.0,
+  "seed": 0,
+  "data_seed": 0,
+  "device": "cuda",
+  "run_name": "fr3_6d_fmpe_p10000000_e300_s0",
+  "hidden_resolved": 909,
+  "n_params": 9998098,
+  "device_resolved": "cuda",
+  "torch": "2.14.1+cu126",
+  "data_sha256": {
+    "train": "ad55692ddf0900ca246a18fd332a36d0bd28158acbdcc18847e7e58ce7578829",
+    "val": "15f51f1bee0b66a8d6a7dd3bfab1feaf7a81c4d3b502488ff37ee464910e3608"
+  }
+}

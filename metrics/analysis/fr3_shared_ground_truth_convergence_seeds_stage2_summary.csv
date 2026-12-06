@@ -1,0 +1,9 @@
+pair,model,task,chosen_epochs,stop_reason,train_seconds_total
+stage 1,"FMPE α = 1, 3M",fr3_6d,300,"reached 300; 300 still a clear gain, may not be converged",
+1,"FMPE α = 1, 3M",fr3_5d,300,"reached 300; 300 still a clear gain, may not be converged",5196.12438583374
+2,"FMPE α = 0, 3M",fr3_6d,200,overfitting at 300 epochs,5165.570533514023
+3,"FMPE α = 0, 3M",fr3_5d,200,reached 300,5186.172566175461
+4,cFMPE,fr3_6d,300,"reached 300; 300 still a clear gain, may not be converged",6884.805827856064
+5,cFMPE,fr3_5d,300,"reached 300; 300 still a clear gain, may not be converged",6762.5711925029755
+6,"FMPE α = 1, 1M",fr3_6d,300,"reached 300; 300 still a clear gain, may not be converged",4250.117143630981
+7,"FMPE α = 1, 1M",fr3_5d,300,"reached 300; 300 still a clear gain, may not be converged",4118.235511779785

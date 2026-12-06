@@ -17,6 +17,7 @@ numbers come from experiments/evaluate_fmpe.py (metrics.evaluate), not from this
 
 import argparse
 import csv
+import hashlib
 import json
 import os
 import sys
@@ -59,7 +60,21 @@ def provisional_resim(model, problem, y, n_conditions=200, n_samples=100, steps=
     return float(np.nanmean(sq)), float(np.isnan(sq).mean())
 
 
-def main():
+def array_sha256(*arrays):
+    """sha256 of the arrays' raw bytes (C order), in the given order."""
+    h = hashlib.sha256()
+    for a in arrays:
+        h.update(np.ascontiguousarray(a).tobytes())
+    return h.hexdigest()
+
+
+def fmpe_data(problem, n_train, n_val, data_seed):
+    """Training and validation (x, y) arrays, seeds 10000 + data_seed and 20000 + data_seed."""
+    return (make_dataset(problem, n_train, seed=10_000 + data_seed),
+            make_dataset(problem, n_val, seed=20_000 + data_seed))
+
+
+def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--problem', choices=list(MODELS), required=True)
     p.add_argument('--blocks', type=int, default=6, help='gated residual blocks (2 linear layers each)')
@@ -76,9 +91,18 @@ def main():
     p.add_argument('--weight-decay', type=float, default=1e-5)
     p.add_argument('--grad-clip', type=float, default=10.0)
     p.add_argument('--seed', type=int, default=0)
+    p.add_argument('--data-seed', type=int, default=None,
+                   help='seed of the training (10000 + it) and validation (20000 + it) data; default: --seed')
     p.add_argument('--device', default='auto')
     p.add_argument('--run-name', default=None)
-    args = p.parse_args()
+    args = p.parse_args(argv)
+    if args.data_seed is None:
+        args.data_seed = args.seed
+    return args
+
+
+def main(argv=None):
+    args = parse_args(argv)
 
     torch.manual_seed(args.seed)
     device = pick_device(args.device)
@@ -99,8 +123,11 @@ def main():
 
     # Same seeds per split as train_mdn.py, so every model sees the same data.
     t = time.time()
-    x_tr, y_tr = (torch.from_numpy(a) for a in make_dataset(args.problem, args.n_train, seed=10_000 + args.seed))
-    x_va, y_va = (torch.from_numpy(a).to(device) for a in make_dataset(args.problem, args.n_val, seed=20_000 + args.seed))
+    train_data, val_data = fmpe_data(args.problem, args.n_train, args.n_val, args.data_seed)
+    config['data_sha256'] = {'train': array_sha256(*train_data), 'val': array_sha256(*val_data)}
+    json.dump(config, open(os.path.join(out, 'config.json'), 'w'), indent=2)
+    x_tr, y_tr = (torch.from_numpy(a) for a in train_data)
+    x_va, y_va = (torch.from_numpy(a).to(device) for a in val_data)
     print(f'data generated in {time.time() - t:.0f}s')
 
     model.set_normalization(x_tr, y_tr)
