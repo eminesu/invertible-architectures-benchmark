@@ -1,0 +1,98 @@
+{
+  "benchmark": "fr3_6d",
+  "model": "fr3_6d_cfmpe_p10000000_e300_s0_width1-1-1-1-1-1-1_eulerx64_val",
+  "n_conditions": 200,
+  "n_samples": 1000,
+  "n_gt_min": 1000,
+  "err_post": {
+    "mean": 0.017496305091831473,
+    "mean_clamped": 0.017496305091831473,
+    "median": 0.008404258135157744,
+    "q1": 0.004446717997119584,
+    "q3": 0.016093682104442605,
+    "max": 0.25618373811880696,
+    "n_finite": 200
+  },
+  "err_post_biased": {
+    "mean": 0.023106043815699823,
+    "mean_clamped": 0.023106043815699823,
+    "median": 0.013888368258296563,
+    "q1": 0.010117784916463785,
+    "q3": 0.021651540485422158,
+    "max": 0.26163629893395907,
+    "n_finite": 200
+  },
+  "err_resim": {
+    "mean": 0.0012854430442362362,
+    "mean_clamped": 0.0012854430442362362,
+    "median": 0.0005607514390668347,
+    "q1": 0.00032304901096699245,
+    "q3": 0.0011891261382767095,
+    "max": 0.016160875603065904,
+    "n_finite": 200
+  },
+  "resim_failed_fraction": 0.0,
+  "inference_seconds": 67.70614739999291,
+  "inference_ms_per_condition": 338.5307369999646,
+  "clamp": 10.0,
+  "evaluation_scope": "full",
+  "gt_options": {},
+  "split": "val",
+  "gt_sha256": "28a1c3cb09ac0a98cae41165ac7a991bba47eb861bd69ce3c205756b9dcefe3b",
+  "pos_err_mm": {
+    "median": 2.7296199461030977,
+    "mean": 3.8334890068673215,
+    "p95": 10.03804254922106
+  },
+  "rot_err_deg": {
+    "median": 0.6278507052068569,
+    "mean": 0.9382564560410613,
+    "p95": 2.5576241701851448
+  },
+  "success_rate": {
+    "1mm_1deg": 0.097885,
+    "10mm_5deg": 0.918895
+  },
+  "joint_limit_violation_fraction": 0.039515,
+  "coverage": {
+    "delta_rad": 0.1,
+    "median": 0.987,
+    "mean": 0.9757399999999999,
+    "p95": 1.0
+  },
+  "method": "euler",
+  "steps": 64,
+  "nfe": 64,
+  "n_params": 9982559,
+  "device": "cuda",
+  "family": "CFMPE",
+  "prior_range": [
+    0.5,
+    1.0
+  ],
+  "nominal_fraction": 0.25,
+  "training": {
+    "seed": 0,
+    "n_train": 1000000,
+    "n_val": 20000,
+    "epochs": 300,
+    "batch_size": 1000,
+    "param_budget": 10000000,
+    "lr": 0.001,
+    "weight_decay": 1e-05,
+    "blocks": 6,
+    "alpha": 1.0,
+    "sigma_min": 0.0001
+  },
+  "evaluation_seed": 0,
+  "prior_params_evaluated": [
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0
+  ],
+  "n_redrawn_nonfinite": 0
+}
