@@ -1,0 +1,3 @@
+method,run,param_budget,blocks,width,n_params,epochs,seconds_epoch1,seconds_per_epoch,peak_gpu_memory_mib,gpu_memory_total_mib,peak_fraction,projected_300_epoch_seconds,stop_projection_above_4h,stop_memory_within_10pct,gpu,memory_source,reference_3m
+fmpe,fr3_6d_fmpe_p10000000_timing,10000000,6,909,9998098,3,19.63591480255127,19.496947765350342,989.0,6144.0,0.16097005208333334,5849.2232966423035,False,False,NVIDIA GeForce RTX 3060 Laptop GPU,"nvidia-smi memory.used, polled every 1 s",
+cfmpe,fr3_6d_cfmpe_p10000000_timing,10000000,6,908,9982559,3,19.48075556755066,19.471360564231873,1017.0,6144.0,0.16552734375,5841.417564272881,False,False,NVIDIA GeForce RTX 3060 Laptop GPU,"nvidia-smi memory.used, polled every 1 s",fr3_6d_cfmpe_e300_s0

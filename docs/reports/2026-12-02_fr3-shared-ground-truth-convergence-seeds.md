@@ -966,3 +966,118 @@ calibration and uncertainty task. The table is in
   and `model.pt` are committed for every one.
 - `metrics/results/<task>_<run>_eulerx64.*` (FMPE) and `<task>_<run>_width1-1-1-1-1-1-1_eulerx64.*` (cFMPE):
   the test results of the 16 new runs.
+
+## Part D: more capacity
+
+**Answer, FMPE α = 1 on fr3_6d:** inconclusive, the 10M may need longer training. At 300 epochs it is −3.2% on test Err_post and −3.7% on median position error against the 3M three-seed mean, both beyond the 3M seed range but below the 5% and 10% thresholds, and its validation loss was still falling faster than the 3M's at the end.  
+**Answer, FMPE α = 1 on fr3_5d:** not run; D3 runs only after a clear gain on fr3_6d.  
+**Answer, cFMPE on fr3_6d:** no clear gain. Test Err_post is +1.5% (within the 3M seed range), median position error −4.3% (beyond the seed range, below 10%).  
+**Answer, cFMPE on fr3_5d:** not run, for the same reason.
+
+**Caveat.** The 3M is not converged at 300 epochs. Comparing 3M and 10M at the same 300 epochs measures capacity under one fixed training budget, not the best each size can reach. Each 10M result is one training seed (seed 0) on the data of the 3M seed 0; the 3M numbers are three-seed means from Part C.
+
+**D0.** The Part C text now says that 5 × 10⁻⁴ is a per-pose oracle upper quartile (fr3_6d), not the uncertainty of a mean, and gives the standard error of the oracle's 1000-pose mean (3.39 × 10⁻⁵ on fr3_6d, 1.50 × 10⁻⁵ on fr3_5d, from `metrics/results/fr3_*_oracle.npz`). The seed-range verdicts and all measured values are unchanged; a paired bootstrap over poses is left to the later calibration and uncertainty task.
+
+**Set-up.** Each 10M run is the 3M seed-0 run with `--param-budget 10000000`: `--alpha 1 --epochs 300 --seed 0 --data-seed 0 --device cuda` (FMPE) and the same for `train_conditional_fmpe.py` (cFMPE), every other setting copied from the 3M seed-0 `config.json`. The only config differences are the parameter budget, the derived width and parameter count, and the run name (plus `data_seed` and `data_sha256`, which the 3M configs predate). The training and validation data sha256 equal the 3M seed-0 hashes in Table 14 for both runs. Each run is scored on validation and test with Euler × 64, eval seed 0, `--redraw-nonfinite`, cFMPE at its nominal prior; every result carries the verified ground truth. The cosine schedule (the default) was used; no calibration was run. The 3M and 1M runs were only read. All times are RTX 3060 Laptop GPU times, with the GPU not shared.
+
+### Table 17: timing check (3 epochs, fr3_6d)
+
+Peak memory is what nvidia-smi reports for the whole GPU (polled every second), CUDA context and PyTorch cache included. The projection is epoch 1 + 299 × the mean of epochs 2–3. Stop conditions: projection above 4 h, or peak memory within 10% of the 6144 MiB.
+
+| model | run | width | parameters | s/epoch (epochs 2–3) | epoch 1 (s) | peak GPU memory | projected 300 epochs | stop? |
+|---|---|---|---|---|---|---|---|---|
+| FMPE α = 1 | `fr3_6d_fmpe_p10000000_timing` | 909 | 9,998,098 | 19.50 | 19.64 | 989 MiB (16%) | 5,849 s (1.6 h) | no |
+| cFMPE | `fr3_6d_cfmpe_p10000000_timing` | 908 | 9,982,559 | 19.47 | 19.48 | 1017 MiB (17%) | 5,841 s (1.6 h) | no |
+
+Both sizes fit easily: about 1 GB of 6 GB, and a projected 1.6 h per 300-epoch run. The full runs took 5,839 s and 5,920 s, close to the projection.
+
+### Table 18: capacity at 300 epochs
+
+3M and 1M: mean ± std over the three Part C seeds (std with ddof = 1). 10M: seed 0 only, no std. Validation Err_post and median position error are from seed 0 of each size (the only seed scored on validation). Gap = final validation loss − final training loss. Lowest-val epoch: epoch of the lowest validation loss, per seed. FMPE and cFMPE losses are not comparable (cFMPE averages over its prior family). Change is 10M vs the 3M three-seed mean.
+
+**(a) training and validation**
+
+| model | task | size | parameters | train time (s) | final train loss | final val loss | gap | lowest-val epoch | val Err_post (s0) | val pos. med. mm (s0) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| FMPE α = 1 | fr3_6d | 1M | 993,723 | 2,298 ± 149 | 3.2262 ± 0.0021 | 3.2599 ± 0.0035 | 0.0337 ± 0.0042 | 300, 299, 296 | 0.015614 | 3.024 |
+| FMPE α = 1 | fr3_6d | 3M | 2,997,335 | 2,566 ± 41 | 3.1450 ± 0.0014 | 3.1996 ± 0.0034 | 0.0546 ± 0.0046 | 300, 299, 299 | 0.012823 | 2.326 |
+| FMPE α = 1 | fr3_6d | 10M | 9,998,098 | 5,839 | 3.1218 | 3.1850 | 0.0632 | 300 | 0.012161 | 2.310 |
+| FMPE α = 1 | fr3_5d | 1M | 999,787 | 2,249 ± 164 | 4.5228 ± 0.0040 | 4.5435 ± 0.0010 | 0.0207 ± 0.0044 | 300, 300, 296 | 0.002044 | 2.209 |
+| FMPE α = 1 | fr3_5d | 3M | 2,995,847 | 2,562 ± 30 | 4.4810 ± 0.0014 | 4.5104 ± 0.0030 | 0.0294 ± 0.0043 | 299, 300, 299 | 0.001761 | 1.833 |
+| cFMPE | fr3_6d | 3M | 2,988,817 | 2,492 ± 20 | 2.3223 ± 0.0052 | 2.3703 ± 0.0045 | 0.0480 ± 0.0080 | 300, 299, 295 | 0.017116 | 2.825 |
+| cFMPE | fr3_6d | 10M | 9,982,559 | 5,920 | 2.2866 | 2.3684 | 0.0818 | 298 | 0.017496 | 2.730 |
+| cFMPE | fr3_5d | 3M | 2,999,319 | 2,490 ± 37 | 3.7593 ± 0.0040 | 3.8082 ± 0.0065 | 0.0489 ± 0.0102 | 300, 297, 298 | 0.002233 | 2.076 |
+
+**(b) test (1000 poses)**
+
+| model | task | size | Err_post | Err_post med. | Err_resim | pos. med. mm | pos. p95 mm | rot. med. ° | rot. p95 ° | 1 mm/1° | 10 mm/5° | JLV | cov. | redr. | Δ Err_post vs 3M | Δ pos. vs 3M | verdict |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| FMPE α = 1 | fr3_6d | 1M | 0.016461 ± 0.000110 | 0.006869 ± 0.000096 | 0.002871 ± 0.000090 | 3.066 ± 0.039 | 9.269 ± 0.106 | 0.729 ± 0.007 | 2.452 ± 0.033 | 5.58% ± 0.26% | 90.01% ± 0.14% | 7.07% ± 0.04% | 0.993 ± 0.000 | 0 ± 0 |  |  |  |
+| FMPE α = 1 | fr3_6d | 3M | 0.012953 ± 0.000127 | 0.005293 ± 0.000078 | 0.001180 ± 0.000010 | 2.438 ± 0.007 | 6.798 ± 0.014 | 0.567 ± 0.003 | 1.720 ± 0.023 | 9.92% ± 0.08% | 94.01% ± 0.02% | 4.88% ± 0.01% | 0.995 ± 0.000 | 0 ± 0 |  |  |  |
+| FMPE α = 1 | fr3_6d | 10M | 0.012533 | 0.005096 | 0.001086 | 2.348 | 6.466 | 0.558 | 1.628 | 10.85% | 95.10% | 3.99% | 0.995 | 0 | −3.2% (−0.000420) | −3.7% (−0.090 mm) | inconclusive: 10M may need longer training |
+| FMPE α = 1 | fr3_5d | 1M | 0.002077 ± 0.000026 | 0.000957 ± 0.000018 | 0.000242 ± 0.000030 | 2.284 ± 0.023 | 6.862 ± 0.111 | 0.331 ± 0.003 | 1.053 ± 0.021 | 12.45% ± 0.14% | 94.04% ± 0.12% | 4.75% ± 0.04% | 0.985 ± 0.001 | 0 ± 0 |  |  |  |
+| FMPE α = 1 | fr3_5d | 3M | 0.001665 ± 0.000032 | 0.000762 ± 0.000032 | 0.000149 ± 0.000007 | 1.901 ± 0.018 | 5.450 ± 0.091 | 0.277 ± 0.002 | 0.830 ± 0.016 | 18.00% ± 0.25% | 96.05% ± 0.10% | 3.38% ± 0.05% | 0.984 ± 0.001 | 0 ± 0 |  |  |  |
+| cFMPE | fr3_6d | 3M | 0.018258 ± 0.000276 | 0.009030 ± 0.000465 | 0.002321 ± 0.000064 | 3.010 ± 0.027 | 11.339 ± 0.027 | 0.688 ± 0.003 | 2.763 ± 0.045 | 7.89% ± 0.09% | 89.50% ± 0.08% | 5.22% ± 0.07% | 0.987 ± 0.001 | 0 ± 0 |  |  |  |
+| cFMPE | fr3_6d | 10M | 0.018539 | 0.009145 | 0.002240 | 2.880 | 10.623 | 0.658 | 2.599 | 8.91% | 90.92% | 4.45% | 0.988 | 0 | +1.5% (+0.000281) | −4.3% (−0.130 mm) | no clear gain |
+| cFMPE | fr3_5d | 3M | 0.002249 ± 0.000039 | 0.001122 ± 0.000029 | 0.000337 ± 0.000016 | 2.150 ± 0.011 | 7.931 ± 0.032 | 0.311 ± 0.001 | 1.277 ± 0.005 | 16.57% ± 0.26% | 94.37% ± 0.03% | 3.62% ± 0.04% | 0.982 ± 0.000 | 0 ± 0 |  |  |  |
+
+### Verdicts
+
+Rules: a clear gain needs Err_post down ≥ 5% or median position error down ≥ 10%, neither worse by more than that, and the difference larger than the 3M seed range. Overfitting: lowest validation loss not at the last epoch beyond 1 × 10⁻⁴, or 10M worse than 3M beyond the seed range. Inconclusive: neither, but the 10M validation-loss slope (log loss against log epoch, epochs 181–300) is steeper than the 3M seed 0's.
+
+| model | task | Δ Err_post | 3M Err_post range | beyond? | Δ pos. (mm) | 3M pos. range (mm) | beyond? | lowest-val epoch (last − lowest) | val slope 10M | val slope 3M s0 | verdict |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| FMPE α = 1 | fr3_6d | −0.000420 (−3.2%) | 0.000251 | yes | −0.090 (−3.7%) | 0.014 | yes | 300 (0) | −0.1278 | −0.1205 | inconclusive: 10M may need longer training |
+| cFMPE | fr3_6d | +0.000281 (+1.5%) | 0.000487 | no | −0.130 (−4.3%) | 0.053 | yes | 298 (1.8 × 10⁻⁵) | −0.1672 | −0.1722 | no clear gain |
+
+**FMPE α = 1, fr3_6d: inconclusive, 10M may need longer training.** The 10M is better than the 3M on both metrics by more than the 3M seed range (Err_post by 4.20 × 10⁻⁴, 1.7× the range; position by 0.090 mm, 6.4× the range), but by 3.2% and 3.7%, below the 5% and 10% thresholds. It shows no overfitting: its lowest validation loss is at epoch 300, and its validation loss ends lower than the 3M three-seed mean (3.1850 vs 3.1996). Its validation-loss slope over the last 40% of epochs is −0.1278 against −0.1205 for the 3M seed 0, so the rule gives "inconclusive". Nothing longer was trained. The improvement is a single seed: the 3M seeds differ by up to 2.51 × 10⁻⁴, so the 10M's seed spread is unknown.
+
+**cFMPE, fr3_6d: no clear gain.** Test Err_post is 2.81 × 10⁻⁴ higher than the 3M mean (1.5%), within the 3M seed range (4.87 × 10⁻⁴), so it is neither better nor worse beyond the seed range. The median position error is 0.130 mm lower (4.3%), beyond the seed range (0.053 mm) but below 10%. Its lowest validation loss is at epoch 298, 1.8 × 10⁻⁵ below the last epoch (within the 1 × 10⁻⁴ tolerance), and its validation slope (−0.1672) is flatter than the 3M seed 0's (−0.1722). The 10M's validation Err_post (seed 0) is 0.017496 against 0.017116 for the 3M seed 0, also slightly higher.
+
+**Train–validation gap.** The gap grows with size: FMPE α = 1 fr3_6d 0.034 (1M) → 0.055 (3M) → 0.063 (10M); cFMPE fr3_6d 0.048 (3M) → 0.082 (10M). In both 10M runs the training loss falls further than the validation loss: the FMPE validation loss is still lower than the 3M's, the cFMPE one about the same (2.3684 vs 2.3703, 3M three-seed mean). No loss was non-finite and no sample was redrawn. The cFMPE 10M training loss rose once by 0.345 at epoch 17 (visible in Figure D3) and recovered the next epochs; the FMPE 10M's largest training-loss rise was 0.019 (epoch 171). Neither run is flagged.
+
+### FMPE α = 1 vs cFMPE at 10M (fr3_6d, test)
+
+Only test metrics are compared; the two losses measure different things. At 3M both are three-seed means, at 10M single seeds.
+
+| size | metric | FMPE α = 1 | cFMPE | FMPE − cFMPE | relative to cFMPE | FMPE ahead? |
+|---|---|---|---|---|---|---|
+| 3M | Err_post | 0.012953 | 0.018258 | −0.005305 | −29.1% | yes |
+| 3M | median pos. err. (mm) | 2.438 | 3.010 | −0.572 | −19.0% | yes |
+| 10M | Err_post | 0.012533 | 0.018539 | −0.006006 | −32.4% | yes |
+| 10M | median pos. err. (mm) | 2.348 | 2.880 | −0.532 | −18.5% | yes |
+
+The 3M ranking holds at 10M: FMPE α = 1 is ahead of cFMPE by 32.4% on Err_post and 18.5% on median position error (at 3M: 29.1% and 19.0%). The 10M margin is larger than either 3M seed range by a wide factor, but each 10M number is one seed. fr3_5d has no 10M runs, so it is compared only at 3M (Part C).
+
+### Figures
+
+**Figure D1, model size at 300 epochs.** `experiments/figures/fmpe/model_size/partd_size_trend_e300.{png,svg}`. To read it: each coloured line is one model on one task at 300 epochs; follow it left to right to see how the test error changes with the parameter count (both axes log scale). Filled markers are three-seed means, with min–max bars (mostly smaller than the marker); a star is a single-seed 10M run, joined by a dotted line. The grey lines with open markers are the committed 50-epoch FMPE α = 1 size trend (300k / 1M / 3M, seed 0, re-scored on the verified test ground truth). Left: test Err_post; right: test median position error.
+
+![Model size at 300 epochs](../../experiments/figures/fmpe/model_size/partd_size_trend_e300.png)
+
+At 50 epochs each size step gave a large gain; at 300 epochs 1M → 3M still does, but 3M → 10M flattens for FMPE α = 1 and is flat (Err_post) or slightly down (position) for cFMPE. The cFMPE line stays above the FMPE one at both sizes.
+
+**Figure D2, learning curves, FMPE α = 1 3M vs 10M, fr3_6d.** `experiments/figures/fmpe/learning_curves/partd_learning_curves_fr3_6d_fmpe_3m_vs_10m.{png,svg}`. To read it: blue is the 3M seed 0, orange dashed the 10M seed 0, on the same training data. Top: validation loss; middle: training loss (both log-log); bottom: the cosine learning rate. The grey band is the slope window (epochs 181–300).
+
+![FMPE 3M vs 10M learning curves](../../experiments/figures/fmpe/learning_curves/partd_learning_curves_fr3_6d_fmpe_3m_vs_10m.png)
+
+The two curves lie on top of each other for the whole run; the 10M ends slightly lower on both losses. The extra capacity barely changes the loss under this budget.
+
+**Figure D3, learning curves, cFMPE 3M vs 10M, fr3_6d.** `experiments/figures/fmpe/learning_curves/partd_learning_curves_fr3_6d_cfmpe_3m_vs_10m.{png,svg}`. Same layout as Figure D2. The cFMPE losses are over its prior family and are not comparable with Figure D2.
+
+![cFMPE 3M vs 10M learning curves](../../experiments/figures/fmpe/learning_curves/partd_learning_curves_fr3_6d_cfmpe_3m_vs_10m.png)
+
+The validation curves coincide; the 10M training loss ends lower, which is the larger gap in Table 18. The one-epoch spike in the 10M training loss near epoch 17 recovers at once.
+
+### Notes
+
+- The committed 50-epoch 300k results (`fr3_*_fr3_*_fmpe_p300000_s0_eulerx64.json`) carry no ground-truth hash. For Figure D1 both runs were re-scored on test under new names (`..._p300000_s0_gtcheck_eulerx64`), with Euler × 64, eval seed 0 and `--redraw-nonfinite`; both carry the verified hash. The originals are unchanged.
+- The 3-epoch timing runs (`experiments/runs/fr3_6d_{fmpe,cfmpe}_p10000000_timing/`) are not committed.
+
+### Files
+
+- `experiments/check_fr3_partd_timing.py`: the timing check (`fmpe` or `cfmpe`); writes `metrics/analysis/fr3_shared_ground_truth_convergence_seeds_partd_timing{,_cfmpe}.json`.
+- `experiments/run_fr3_partd.py`: trains, checks and scores one 10M run (`run_fr3_partd.py fr3_6d [--method cfmpe]`); writes `metrics/analysis/fr3_shared_ground_truth_convergence_seeds_partd_{,cfmpe_}fr3_6d.json`.
+- `experiments/fr3_partd_report.py`: writes `metrics/analysis/fr3_shared_ground_truth_convergence_seeds_partd_{timing,capacity,verdict,methods}.csv` and, with `--figures`, Figures D1–D3.
+- `experiments/runs/fr3_6d_{fmpe,cfmpe}_p10000000_e300_s0/`: `config.json`, `log.csv`, `summary.json`, `model.pt`.
+- `metrics/results/fr3_6d_fr3_6d_fmpe_p10000000_e300_s0_eulerx64{,_val}.*`, `metrics/results/fr3_6d_fr3_6d_cfmpe_p10000000_e300_s0_width1-1-1-1-1-1-1_eulerx64{,_val}.*`, `metrics/results/fr3_*_fr3_*_fmpe_p300000_s0_gtcheck_eulerx64.*`.
