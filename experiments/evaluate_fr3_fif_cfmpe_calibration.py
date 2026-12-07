@@ -22,8 +22,11 @@ from metrics.evaluate import RESULTS_DIR
 from models.fmpe import nfe
 
 
-def build_sampler(method, run, device, solver='euler:64', chunk=8192):
+def build_sampler(method, run, device, solver='euler:64', chunk=8192, **latent):
+    """latent: cFMPE latent settings (latent_scale, truncate_radius), as in FMPE.sample."""
     if method == 'fif':
+        if latent:
+            raise ValueError('latent settings are defined for cfmpe only')
         from experiments.evaluate_fif import load_run
         model, cfg, _ = load_run(run, device)
         sample = model.sample
@@ -32,7 +35,7 @@ def build_sampler(method, run, device, solver='euler:64', chunk=8192):
         model, cfg = load_run(run, device)
         ode_method, steps = solver.split(':')
         c = PRIOR_SPECS[cfg['problem']]['default']
-        sample = lambda y, n: model.sample(y, c, n, steps=int(steps), method=ode_method, chunk=chunk)
+        sample = lambda y, n: model.sample(y, c, n, steps=int(steps), method=ode_method, chunk=chunk, **latent)
     if cfg['problem'] not in FR3_CONSTRAINT_DIMS:
         raise ValueError('This calibration adapter supports FR3 tasks only')
     return sample, cfg
@@ -51,9 +54,20 @@ def main(argv=None):
     p.add_argument('--name', default=None)
     p.add_argument('--out', type=Path, default=RESULTS_DIR)
     p.add_argument('--no-gt', action='store_true', help='Skip the reference spread comparison')
+    p.add_argument('--split', choices=('test', 'val'), default='test',
+                   help="'val': the 200 validation poses, for choosing settings")
+    p.add_argument('--latent-scale', type=float, default=1.0, help='cfmpe only: multiply x(0) by this factor')
+    p.add_argument('--truncate-radius', type=float, default=None,
+                   help='cfmpe only: redraw x(0) with |x(0)| > radius')
     args = p.parse_args(argv)
     if min(args.chunk, args.threads) < 1 or args.samples < 2:
         p.error('Need positive chunk/threads and at least two samples')
+    if not args.latent_scale > 0 or (args.truncate_radius is not None and not args.truncate_radius > 0):
+        p.error('--latent-scale and --truncate-radius must be positive')
+    from experiments.evaluate_fmpe import latent_kwargs
+    latent = latent_kwargs(args.latent_scale, args.truncate_radius)
+    if latent and args.method != 'cfmpe':
+        p.error('latent settings are defined for cfmpe only')
     try:
         method, steps = args.solver.split(':')
         if int(steps) < 1:
@@ -65,15 +79,21 @@ def main(argv=None):
     if not name or name in ('.', '..') or '/' in name or '\\' in name:
         p.error('--name must be a filename component')
     torch.set_num_threads(args.threads)
-    sample, cfg = build_sampler(args.method, args.run, args.device, args.solver, args.chunk)
+    sample, cfg = build_sampler(args.method, args.run, args.device, args.solver, args.chunk, **latent)
     stem = f'{cfg["problem"]}_{name}_calibration'
     if any((args.out / f'{stem}{suffix}').exists() for suffix in ('.json', '.npz')):
         p.error('Calibration output already exists; choose --name or --out')
     torch.manual_seed(args.seed)
     report = calibration(sample, cfg['problem'], name=name, n_samples=args.samples,
-                         with_ground_truth=not args.no_gt)
+                         with_ground_truth=not args.no_gt, split=args.split)
     report.update(method_family=args.method.upper(), evaluation_seed=args.seed, device=args.device,
                   solver=args.solver if args.method == 'cfmpe' else None)
+    if args.method == 'cfmpe':
+        report.update(latent_scale=args.latent_scale, truncate_radius=args.truncate_radius)
+    if not args.no_gt:  # which ground-truth file the spread check used, as in the metrics.evaluate results
+        from metrics.benchmarks import load_test_conditions
+        from metrics.evaluate import gt_sha256
+        report['gt_sha256'] = gt_sha256(cfg['problem'], load_test_conditions(cfg['problem'], args.split)[0])
     save(report, args.out, cfg['problem'], name)
     return report
 

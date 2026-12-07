@@ -14,6 +14,10 @@ runs are not handled here (call metrics.calibration.calibration() with their sam
 Samples 1000 posterior draws for each of the 1000 shared test y* and writes
 metrics/results/<benchmark>_<name>_calibration.{json,npz}. See metrics/calibration.py for what is
 measured and how to read it.
+
+--split val scores the FR3 validation poses instead (for choosing settings; give a --name that says
+so). --latent-scale / --truncate-radius (fmpe, cfmpe) sample x(0) from a scaled or truncated base
+Gaussian, as in experiments/evaluate_fmpe.py.
 """
 
 import argparse
@@ -97,8 +101,11 @@ def _t(y, device):
     return torch.as_tensor(y, dtype=torch.float32, device=device)
 
 
-def build_sampler(kind, run, device, solver):
+def build_sampler(kind, run, device, solver, **latent):
+    """latent: FMPE.sample latent settings (latent_scale, truncate_radius); fmpe / cfmpe only."""
     import torch
+    if latent and kind not in SOLVER_KINDS:
+        raise SystemExit(f'latent settings are only defined for {SOLVER_KINDS}, not {kind}')
     if kind in ('inn', 'ilnn'):
         if kind == 'ilnn':
             try:
@@ -113,14 +120,14 @@ def build_sampler(kind, run, device, solver):
         from experiments.evaluate_fmpe import load_run
         model, cfg = load_run(run, device)
         method, steps = solver.split(':')
-        return (lambda y, n: model.sample(_t(y, device), n, steps=int(steps), method=method)), cfg
+        return (lambda y, n: model.sample(_t(y, device), n, steps=int(steps), method=method, **latent)), cfg
     if kind == 'cfmpe':
         from data.toy_data import PRIOR_PARAMS
         from experiments.evaluate_conditional_fmpe import load_run
         model, cfg = load_run(run, device)
         c = np.asarray(PRIOR_PARAMS[cfg['problem']]['default'], dtype=np.float32)  # benchmark prior
         method, steps = solver.split(':')
-        return (lambda y, n: model.sample(_t(y, device), c, n, steps=int(steps), method=method)), cfg
+        return (lambda y, n: model.sample(_t(y, device), c, n, steps=int(steps), method=method, **latent)), cfg
     if kind == 'mdn':
         from data.toy_data import MODELS
         from models.mdn import MDN
@@ -183,19 +190,34 @@ def main():
     p.add_argument('--device', default='cpu')
     p.add_argument('--seed', type=int, default=0)
     p.add_argument('--no-gt', action='store_true', help='skip the spread-vs-ground-truth check')
+    p.add_argument('--split', default='test', choices=['test', 'val'],
+                   help="'val' (FR3): the 200 validation poses, for choosing settings; default 'test'")
+    p.add_argument('--latent-scale', type=float, default=1.0, help='fmpe / cfmpe only: multiply x(0) by this factor')
+    p.add_argument('--truncate-radius', type=float, default=None,
+                   help='fmpe / cfmpe only: redraw x(0) with |x(0)| > radius')
     args = p.parse_args()
 
     import torch
+    from experiments.evaluate_fmpe import latent_kwargs
     from metrics.calibration import calibration, save
     from metrics.evaluate import RESULTS_DIR
 
     kind = detect_kind(args.run) if args.kind == 'auto' else args.kind
     if kind is None:
         raise SystemExit(f'{args.run}: cannot detect a supported model kind')
-    fn, cfg = build_sampler(kind, args.run, args.device, args.solver)
+    latent = latent_kwargs(args.latent_scale, args.truncate_radius)
+    fn, cfg = build_sampler(kind, args.run, args.device, args.solver, **latent)
     torch.manual_seed(args.seed)
     name = args.name or args.run
-    rep = calibration(fn, cfg['problem'], name=name, with_ground_truth=not args.no_gt)
+    rep = calibration(fn, cfg['problem'], name=name, with_ground_truth=not args.no_gt, split=args.split)
+    if kind in SOLVER_KINDS:
+        rep.update(solver=args.solver, latent_scale=args.latent_scale, truncate_radius=args.truncate_radius)
+    rep.update(evaluation_seed=args.seed, device=args.device)
+    if not args.no_gt:  # which ground-truth file the spread check used, as in the metrics.evaluate results
+        from metrics.benchmarks import load_test_conditions
+        from metrics.evaluate import gt_sha256
+        y_star = load_test_conditions(cfg['problem'], args.split)[0]
+        rep['gt_sha256'] = gt_sha256(cfg['problem'], y_star)
     save(rep, RESULTS_DIR, cfg['problem'], name)
 
 

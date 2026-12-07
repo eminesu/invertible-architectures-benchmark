@@ -1,0 +1,559 @@
+"""Tables and decisions of FR3 Task 2 (experiments/run_fr3_task2.py; rules in
+docs/reports/2026-12-06_fr3-task2-sampling.md, fixed before any run).
+
+    .venv/Scripts/python.exe experiments/analyze_fr3_task2.py part1-val
+    .venv/Scripts/python.exe experiments/analyze_fr3_task2.py part1-test    # writes the solver decision
+    .venv/Scripts/python.exe experiments/analyze_fr3_task2.py part2-val     # writes the latent selection
+    .venv/Scripts/python.exe experiments/analyze_fr3_task2.py part2-test
+    .venv/Scripts/python.exe experiments/analyze_fr3_task2.py part3-grid    # writes the fine-tuning selection
+    .venv/Scripts/python.exe experiments/analyze_fr3_task2.py part3-test
+
+Every comparison is paired: both results score the same poses from the same x(0) draws (evaluation seed
+0), and the per-pose differences give a mean and its standard error. A difference counts when it is more
+than 2 standard errors from zero. The criterion's rule (|difference of the mean Err_post| < 5e-4 is a tie)
+is reported next to it. Writes metrics/analysis/fr3_task2_<stage>.{csv,md} and prints the markdown.
+Reads only; never runs a model.
+"""
+
+import argparse
+import csv
+import json
+import math
+import re
+import sys
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from experiments.finetune_fmpe import finetune_name
+from experiments.run_fr3_task2 import (ALL, CFMPE_TAG, DECISION, FAMILIES, FT_EPOCHS, FT_LRS, LATENTS, OUT, RES,
+                                       RUNS, SEED0, SELECTION, SELECTION3, SOLVERS, TAIL_RADIUS, TASKS,
+                                       calibration_stem, checkpoints, family_of, result_stem, tail_stem, task_of)
+
+CRITERION_TIE = 5e-4  # the criterion's oracle noise on Err_post
+Z = 2.0               # standard errors for a paired difference to count
+X_DIMS = 7            # FR3 joints: the base Gaussian's dimension
+LABEL = {'fmpe': 'FMPE α=1 3M', 'cfmpe': 'cFMPE 3M'}
+
+
+# ---------------------------------------------------------------- loading
+
+def seed_of(run):
+    """Training seed of a Task 1 run or of its fine-tuned copy (<run>_ft<E>e_lr<lr>)."""
+    return int(re.search(r'_s(\d+)(_d\d+)?(_ft\d+e_lr[^_]+)?$', run).group(1))
+
+
+def load(stem):
+    """(summary, per-pose arrays) of metrics/results/<stem>.{json,npz}, or None if not there."""
+    js, npz = RES / f'{stem}.json', RES / f'{stem}.npz'
+    if not js.exists():
+        return None
+    summary = json.loads(js.read_text(encoding='utf-8'))
+    arrays = {}
+    if npz.exists():
+        with np.load(npz) as z:
+            arrays = {k: z[k] for k in z.files}
+    return summary, arrays
+
+
+def load_json(stem):
+    p = RES / f'{stem}.json'
+    return json.loads(p.read_text(encoding='utf-8')) if p.exists() else None
+
+
+def task1_stem(run, split):
+    """Eminesu's Euler x 64 result of the same checkpoint (Task 1), for the reproduction check."""
+    width = f'_{CFMPE_TAG}' if family_of(run) == 'cfmpe' else ''
+    return f'{task_of(run)}_{run}{width}_eulerx64' + ('_val' if split == 'val' else '')
+
+
+def flat(summary):
+    ang = 'rot_err_deg' if 'rot_err_deg' in summary else 'axis_err_deg'
+    n = summary['n_conditions'] * summary['n_samples']
+    return {
+        'err_post': summary['err_post']['mean'], 'err_resim': summary['err_resim']['mean'],
+        'pos_median_mm': summary['pos_err_mm']['median'], 'pos_p95_mm': summary['pos_err_mm']['p95'],
+        'ang_median_deg': summary[ang]['median'], 'ang_p95_deg': summary[ang]['p95'],
+        'success_1mm_1deg': summary['success_rate']['1mm_1deg'],
+        'success_10mm_5deg': summary['success_rate']['10mm_5deg'],
+        'joint_limit_violation': summary['joint_limit_violation_fraction'],
+        'coverage_mean': summary['coverage']['mean'],
+        'seconds_per_1e6': summary['inference_seconds'] / n * 1e6,
+        'n_redrawn_nonfinite': summary.get('n_redrawn_nonfinite'),
+        'n_abs_gt_10rad': summary.get('n_abs_gt_10rad'),
+        'gt_sha256': summary.get('gt_sha256'),
+    }
+
+
+def per_pose(arrays):
+    ang = 'rot_err_deg_median' if 'rot_err_deg_median' in arrays else 'axis_err_deg_median'
+    return {'err_post': arrays['err_post'], 'pos': arrays['pos_err_mm_median'], 'ang': arrays[ang],
+            'y_star': arrays['y_star']}
+
+
+def calib_fields(rep):
+    if rep is None:
+        return {}
+    out = {'calib_marginal_signed': rep['marginal']['signed_error'], 'calib_marginal': rep['marginal']['verdict'],
+           'calib_joint_signed': rep['joint']['signed_error'], 'calib_joint': rep['joint']['verdict']}
+    if 'spread_vs_ground_truth' in rep:
+        s = rep['spread_vs_ground_truth']
+        out.update(spread_ratio=s['median_ratio'], frac_too_narrow=s['frac_too_narrow'])
+    return out
+
+
+# ---------------------------------------------------------------- statistics
+
+def paired(a, b):
+    """b - a per pose: mean, standard error and whether it is more than Z standard errors from 0."""
+    d = np.asarray(b, dtype=np.float64) - np.asarray(a, dtype=np.float64)
+    mean = float(d.mean())
+    se = float(d.std(ddof=1) / math.sqrt(len(d))) if len(d) > 1 else float('nan')
+    return {'mean': mean, 'se': se, 'counts': bool(abs(mean) > Z * se)}
+
+
+def compare(base, other):
+    """Paired differences other - base on the same poses (asserted)."""
+    pb, po = per_pose(base[1]), per_pose(other[1])
+    if pb['y_star'].shape != po['y_star'].shape or not np.allclose(pb['y_star'], po['y_star']):
+        raise ValueError('the two results do not score the same poses')
+    return {k: paired(pb[k], po[k]) for k in ('err_post', 'pos', 'ang')}
+
+
+def verdict(d, lower_is_better=True):
+    if not d['counts']:
+        return 'no difference'
+    return 'better' if (d['mean'] < 0) == lower_is_better else 'worse'
+
+
+def criterion_verdict(delta_mean_err_post):
+    if abs(delta_mean_err_post) < CRITERION_TIE:
+        return 'tie'
+    return 'better' if delta_mean_err_post < 0 else 'worse'
+
+
+def decide_solver(comparisons):
+    """Part 1 rule. comparisons: per FMPE test checkpoint, the paired differences midpoint - Euler.
+    Midpoint x 32 is chosen only if, on every one, Err_post is lower by more than 2 standard errors and
+    the median position error is not higher by more than 2 standard errors; otherwise Euler x 64 stays."""
+    ok = [c['err_post']['counts'] and c['err_post']['mean'] < 0
+          and not (c['pos']['counts'] and c['pos']['mean'] > 0) for c in comparisons]
+    return ('midpoint:32' if comparisons and all(ok) else 'euler:64'), ok
+
+
+def select_setting(rows):
+    """Part 2 rule on one validation checkpoint. rows: {setting: {'err_post', 'success_1mm_1deg',
+    'd_err_post' (paired difference to scale1.0; None for scale1.0)}}. A setting is chosen only if its
+    Err_post is lower than at scale 1.0 by more than 2 standard errors; the lowest such Err_post wins,
+    else scale 1.0 stays. The setting with the highest success at 1 mm / 1 deg is also run on test, as a
+    separate row, if it differs."""
+    better = [s for s, r in rows.items() if s != 'scale1.0' and r['d_err_post']['counts']
+              and r['d_err_post']['mean'] < 0]
+    chosen = min(better, key=lambda s: rows[s]['err_post']) if better else 'scale1.0'
+    order = [s for s in LATENTS if s in rows]  # ties keep the earlier setting (scale 1.0 first)
+    success_best = max(order, key=lambda s: (rows[s]['success_1mm_1deg'], -order.index(s)))
+    test_settings = [s for s in dict.fromkeys([chosen, success_best]) if s != 'scale1.0']
+    return {'chosen': chosen, 'success_best': success_best, 'test_settings': test_settings}
+
+
+def tail_probability(setting):
+    """P(|x(0)| > TAIL_RADIUS) under the setting: the chance to start where the Task 1 stress test
+    found the divergences."""
+    from scipy.stats import chi2
+    scale, radius = LATENTS[setting]
+    if radius is not None and radius <= TAIL_RADIUS:
+        return 0.0
+    return float(chi2.sf((TAIL_RADIUS / scale) ** 2, X_DIMS))
+
+
+# ---------------------------------------------------------------- output
+
+def fmt(v, digits=4):
+    if v is None:
+        return '–'
+    if isinstance(v, str):
+        return v
+    if isinstance(v, (bool, np.bool_)):
+        return 'yes' if v else 'no'
+    if isinstance(v, (int, np.integer)):
+        return str(int(v))
+    if v != 0 and (abs(v) < 1e-3 or abs(v) >= 1e5):
+        return f'{v:.{digits - 1}e}'
+    return f'{v:.{digits}g}'
+
+
+def pm(d):
+    return f"{d['mean']:+.3g} ± {d['se']:.2g}"
+
+
+def md_table(headers, rows):
+    lines = ['| ' + ' | '.join(headers) + ' |', '|' + '---|' * len(headers)]
+    lines += ['| ' + ' | '.join(fmt(v) for v in row) + ' |' for row in rows]
+    return '\n'.join(lines)
+
+
+def write(stage, blocks, records):
+    OUT.mkdir(parents=True, exist_ok=True)
+    md = '\n\n'.join(blocks) + '\n'
+    (OUT / f'fr3_task2_{stage}.md').write_text(md, encoding='utf-8')
+    if records:
+        keys = list(dict.fromkeys(k for r in records for k in r))
+        with open(OUT / f'fr3_task2_{stage}.csv', 'w', newline='', encoding='utf-8') as f:
+            w = csv.DictWriter(f, fieldnames=keys)
+            w.writeheader()
+            w.writerows(records)
+    enc = sys.stdout.encoding or 'utf-8'  # e.g. cp1254 in a Turkish Windows console: no α, ⁶, −
+    print(md.encode(enc, errors='replace').decode(enc))
+    print(f'wrote {OUT / f"fr3_task2_{stage}.md"}' + (f' and .csv' if records else ''))
+
+
+METRIC_HEADERS = ['Err_post', 'Err_resim', 'pos. median (mm)', 'pos. p95 (mm)', 'rot./axis median (°)',
+                  'rot./axis p95 (°)', 'success 1 mm/1°', 'success 10 mm/5°', 'joint-limit viol.', 'coverage',
+                  's per 10⁶ samples', 'redrawn', 'finite, any joint >10 rad']
+METRIC_KEYS = ['err_post', 'err_resim', 'pos_median_mm', 'pos_p95_mm', 'ang_median_deg', 'ang_p95_deg',
+               'success_1mm_1deg', 'success_10mm_5deg', 'joint_limit_violation', 'coverage_mean',
+               'seconds_per_1e6', 'n_redrawn_nonfinite', 'n_abs_gt_10rad']
+
+
+# ---------------------------------------------------------------- stages
+
+def part1(split):
+    runs = SEED0 if split == 'val' else ALL
+    blocks = [f'## Part 1, {split}: Euler × 64 vs midpoint × 32 (both 64 NFE), evaluation seed 0']
+    records, metric_rows, diff_rows, repro_rows, fmpe_comparisons, missing = [], [], [], [], [], []
+    for run in runs:
+        res = {s: load(result_stem(run, s, 'scale1.0', split)) for s in SOLVERS}
+        if any(r is None for r in res.values()):
+            missing.append(run)
+            continue
+        for s in SOLVERS:
+            m = flat(res[s][0])
+            metric_rows.append([LABEL[family_of(run)], task_of(run), seed_of(run), s] + [m[k] for k in METRIC_KEYS])
+            records.append({'split': split, 'run': run, 'family': family_of(run), 'task': task_of(run),
+                            'seed': seed_of(run), 'solver': s, **m})
+        c = compare(res['euler:64'], res['midpoint:32'])
+        me, mm = flat(res['euler:64'][0]), flat(res['midpoint:32'][0])
+        d_mean = mm['err_post'] - me['err_post']
+        diff_rows.append([LABEL[family_of(run)], task_of(run), seed_of(run), d_mean, criterion_verdict(d_mean),
+                          pm(c['err_post']), verdict(c['err_post']), pm(c['pos']), verdict(c['pos']),
+                          pm(c['ang']), verdict(c['ang']), mm['seconds_per_1e6'] / me['seconds_per_1e6']])
+        records.append({'split': split, 'run': run, 'family': family_of(run), 'task': task_of(run),
+                        'seed': seed_of(run), 'solver': 'midpoint:32 - euler:64',
+                        'd_err_post_mean': d_mean, 'criterion': criterion_verdict(d_mean),
+                        'd_err_post_paired': c['err_post']['mean'], 'd_err_post_se': c['err_post']['se'],
+                        'd_pos_paired': c['pos']['mean'], 'd_pos_se': c['pos']['se'],
+                        'd_ang_paired': c['ang']['mean'], 'd_ang_se': c['ang']['se'],
+                        'time_ratio': mm['seconds_per_1e6'] / me['seconds_per_1e6']})
+        if family_of(run) == 'fmpe':
+            fmpe_comparisons.append(c)
+        old = load(task1_stem(run, split))
+        if old is not None:
+            mo = flat(old[0])
+            po, pn = per_pose(old[1]), per_pose(res['euler:64'][1])
+            same_poses = po['y_star'].shape == pn['y_star'].shape and np.allclose(po['y_star'], pn['y_star'])
+            max_diff = float(np.abs(po['err_post'] - pn['err_post']).max()) if same_poses else None
+            repro_rows.append([run, mo['err_post'], me['err_post'], same_poses, max_diff, mo['gt_sha256'] == me['gt_sha256'],
+                               mo['seconds_per_1e6'], me['seconds_per_1e6']])
+    blocks.append(md_table(['model', 'task', 'seed', 'solver'] + METRIC_HEADERS, metric_rows))
+    blocks.append('Midpoint − Euler. Criterion: tie if |Δ mean Err_post| < 5e-4. Paired: per-pose mean ± standard '
+                  'error; counts beyond 2 standard errors. Time: midpoint / Euler.')
+    blocks.append(md_table(['model', 'task', 'seed', 'Δ mean Err_post', 'criterion', 'Δ Err_post (paired)',
+                            'verdict', 'Δ median pos. (mm)', 'verdict', 'Δ median rot./axis (°)', 'verdict',
+                            'time ratio'], diff_rows))
+    if repro_rows:
+        blocks.append('Reproduction: Task 1 Euler × 64 (Eminesu, RTX 3060 Laptop) vs the re-run here.')
+        blocks.append(md_table(['checkpoint', 'Err_post Task 1', 'Err_post here', 'same poses',
+                                'largest per-pose Δ Err_post', 'same gt_sha256', 's per 10⁶ Task 1',
+                                's per 10⁶ here'], repro_rows))
+    if missing:
+        blocks.append('Missing (not run yet): ' + ', '.join(missing))
+    if split == 'test' and not missing:
+        solver, ok = decide_solver(fmpe_comparisons)
+        DECISION.write_text(json.dumps({
+            'solver': solver,
+            'rule': 'midpoint:32 only if, on all six FMPE test checkpoints, paired Err_post is lower by more than '
+                    '2 standard errors and the median position error is not higher by more than 2 standard errors',
+            'fmpe_checkpoints_passing': ok}, indent=2), encoding='utf-8')
+        blocks.append(f'**Decision (pre-registered rule): {solver}** '
+                      f'({sum(ok)} of {len(ok)} FMPE checkpoints pass). Written to {DECISION.name}.')
+    write(f'part1-{split}', blocks, records)
+
+
+def part2_rows(run, solver, settings, split):
+    """Per setting: metrics, calibration and the paired difference to scale 1.0 on this checkpoint."""
+    base = load(result_stem(run, solver, 'scale1.0', split))
+    rows = {}
+    for s in settings:
+        res = load(result_stem(run, solver, s, split))
+        if res is None or base is None:
+            continue
+        m = flat(res[0])
+        m.update(calib_fields(load_json(calibration_stem(run, solver, s, split))))
+        c = None if s == 'scale1.0' else compare(base, res)
+        m.update(d_err_post=c['err_post'] if c else None, d_pos=c['pos'] if c else None,
+                 p_tail=tail_probability(s))
+        rows[s] = m
+    return rows
+
+
+CALIB_HEADERS = ['marginal calib.', 'signed err.', 'joint calib.', 'signed err.', 'spread / GT', 'too narrow']
+CALIB_KEYS = ['calib_marginal', 'calib_marginal_signed', 'calib_joint', 'calib_joint_signed', 'spread_ratio',
+              'frac_too_narrow']
+
+
+def table_part2(rows):
+    out = []
+    for s, m in rows.items():
+        d, dp = m['d_err_post'], m['d_pos']
+        out.append([s] + [m[k] for k in METRIC_KEYS] + [m.get(k) for k in CALIB_KEYS] +
+                   [pm(d) if d else '–', verdict(d) if d else 'reference',
+                    pm(dp) if dp else '–', m['p_tail']])
+    return out
+
+
+PART2_HEADERS = (['setting'] + METRIC_HEADERS + CALIB_HEADERS +
+                 ['Δ Err_post vs 1.0 (paired)', 'verdict', 'Δ median pos. vs 1.0', f'P(norm x(0) > {TAIL_RADIUS:g})'])
+
+
+def record_of(run, split, s, m):
+    r = {'split': split, 'run': run, 'family': family_of(run), 'task': task_of(run), 'seed': seed_of(run),
+         'setting': s, **{k: v for k, v in m.items() if k not in ('d_err_post', 'd_pos')}}
+    for k in ('d_err_post', 'd_pos'):
+        if m.get(k):
+            r[f'{k}_mean'], r[f'{k}_se'] = m[k]['mean'], m[k]['se']
+    return r
+
+
+def part2_val(solver):
+    blocks = [f'## Part 2, validation: latent settings at {solver}, seed-0 checkpoints, evaluation seed 0']
+    records, selection, missing = [], {}, []
+    for run in SEED0:
+        rows = part2_rows(run, solver, list(LATENTS), 'val')
+        if len(rows) < len(LATENTS) or any('calib_marginal' not in m for m in rows.values()):
+            missing.append(run)
+        blocks.append(f'### {LABEL[family_of(run)]}, {task_of(run)}, seed {seed_of(run)}')
+        blocks.append(md_table(PART2_HEADERS, table_part2(rows)))
+        records += [record_of(run, 'val', s, m) for s, m in rows.items()]
+        if run not in missing:
+            selection[f'{family_of(run)}|{task_of(run)}'] = select_setting(rows)
+    tails = []
+    for run in SEED0:
+        t = load_json(tail_stem(run, solver)) if family_of(run) == 'fmpe' else None
+        if t is not None:
+            r = t['runs'][run]
+            tails.append([run, t['n'], t['tail_probability'], r['n_nonfinite'], r['rate'],
+                          r['n_finite_but_abs_gt_10rad']])
+    if tails:
+        blocks.append(f'Tail stress test: x(0) drawn with norm > {TAIL_RADIUS:g}, {solver}.')
+        blocks.append(md_table(['checkpoint', 'draws', 'P(norm x(0) > r) at scale 1', 'non-finite', 'rate',
+                                'finite, any joint >10 rad'], tails))
+    if missing:
+        blocks.append('Missing (not run yet): ' + ', '.join(missing))
+    else:
+        SELECTION.write_text(json.dumps({'solver': solver, 'groups': selection, 'rule': select_setting.__doc__},
+                                        indent=2), encoding='utf-8')
+        blocks.append('**Selection (pre-registered rule)**, written to ' + SELECTION.name + ':')
+        blocks.append(md_table(['model', 'task', 'chosen (Err_post)', 'best success 1 mm/1°', 'run on test'],
+                               [[LABEL[k.split('|')[0]], k.split('|')[1], v['chosen'], v['success_best'],
+                                 ', '.join(v['test_settings']) or 'nothing new'] for k, v in selection.items()]))
+    write('part2-val', blocks, records)
+
+
+def part2_test(solver):
+    selection = json.loads(SELECTION.read_text(encoding='utf-8'))
+    blocks = [f'## Part 2, test: chosen latent settings at {solver}, evaluation seed 0']
+    records = []
+    for key, sel in selection['groups'].items():
+        family, task = key.split('|')
+        settings = ['scale1.0', *sel['test_settings']]
+        per_seed = {}
+        for run in checkpoints(family, task):
+            rows = part2_rows(run, solver, settings, 'test')
+            per_seed[run] = rows
+            blocks.append(f'### {LABEL[family]}, {task}, seed {seed_of(run)}')
+            blocks.append(md_table(PART2_HEADERS, table_part2(rows)))
+            records += [record_of(run, 'test', s, m) for s, m in rows.items()]
+        if len(per_seed) > 1:
+            summary = []
+            for s in settings:
+                vals = [per_seed[r][s] for r in per_seed if s in per_seed[r]]
+                if len(vals) == len(per_seed):
+                    summary.append([s] + [f"{np.mean([v[k] for v in vals]):.4g} ± {np.std([v[k] for v in vals], ddof=1):.2g}"
+                                          for k in ('err_post', 'pos_median_mm', 'success_1mm_1deg',
+                                                    'joint_limit_violation', 'coverage_mean')])
+            blocks.append(f'{LABEL[family]}, {task}: mean ± standard deviation over the {len(per_seed)} seeds')
+            blocks.append(md_table(['setting', 'Err_post', 'pos. median (mm)', 'success 1 mm/1°',
+                                    'joint-limit viol.', 'coverage'], summary))
+    write('part2-test', blocks, records)
+
+
+# ---------------------------------------------------------------- Part 3: fine-tuning
+
+FT_KEYS = ['val_loss_before', 'val_loss_after', 'train_seconds', 'data_seconds', 'val_loss_logged_by_run']
+FT_HEADERS = ['val loss before', 'val loss after', 'fine-tune time (s)']
+
+
+def ft_fields(ft):
+    """Validation loss before / after and the one-off time, from experiments/runs/<ft>/summary.json."""
+    p = RUNS / ft / 'summary.json'
+    s = json.loads(p.read_text(encoding='utf-8')) if p.exists() else {}
+    return {k: s.get(k) for k in FT_KEYS}
+
+
+def select_finetune(rows):
+    """Part 3 rule on one task's FMPE seed-0 checkpoint. rows: {(epochs, lr): {'err_post', 'd_err_post'
+    (paired difference to the checkpoint)}}. The grid setting with the lowest validation Err_post is chosen
+    (ties: fewer epochs, then the lower lr) and run on test for all four checkpoints of the task, whether or
+    not it beats the checkpoint. beats_checkpoint: its Err_post is lower than the checkpoint's by more than
+    2 standard errors (paired)."""
+    epochs, lr = min(rows, key=lambda k: (rows[k]['err_post'], k[0], k[1]))
+    d = rows[(epochs, lr)]['d_err_post']
+    return {'epochs': int(epochs), 'lr': float(lr), 'beats_checkpoint': bool(d['counts'] and d['mean'] < 0),
+            'd_err_post_mean': d['mean'], 'd_err_post_se': d['se']}
+
+
+def diff_fields(c):
+    return {f'd_{k}_{v}': c[k][v] for k in ('err_post', 'pos', 'ang') for v in ('mean', 'se')}
+
+
+DIFF_HEADERS = ['Δ Err_post (paired)', 'verdict', 'Δ median pos. (mm)', 'verdict', 'Δ median rot./axis (°)',
+                'verdict']
+
+
+def diff_cells(c):
+    return [pm(c['err_post']), verdict(c['err_post']), pm(c['pos']), verdict(c['pos']), pm(c['ang']),
+            verdict(c['ang'])]
+
+
+def part3_grid(solver):
+    blocks = [f'## Part 3, validation: fine-tuning grid on the FMPE seed-0 checkpoints, {solver}, evaluation seed 0',
+              'Fine-tuning (experiments/finetune_fmpe.py): Adam, 1 epoch at lr 0 (fills its state; weights '
+              'unchanged), then cosine from the start lr to 0; the run\'s loss, data, batch, weight decay and '
+              'clip. "val loss" is the flow-matching loss on the run\'s 20k validation pairs with the training '
+              'script\'s fixed noise. "checkpoint" is the Part 1 validation result. Differences are fine-tuned − '
+              'checkpoint, per pose, mean ± standard error.']
+    records, selection, missing = [], {}, []
+    for task in TASKS:
+        run = checkpoints('fmpe', task)[0]
+        base = load(result_stem(run, solver, 'scale1.0', 'val'))
+        if base is None:
+            missing.append(run)
+            continue
+        mb = flat(base[0])
+        table = [['checkpoint', '–', '–'] + [mb[k] for k in METRIC_KEYS] + [None] * len(FT_HEADERS)
+                 + ['–', 'reference'] + ['–'] * 4]
+        records.append({'split': 'val', 'run': run, 'task': task, 'seed': 0, 'epochs': 0, 'lr': None, **mb})
+        rows = {}
+        for epochs in FT_EPOCHS:
+            for lr in FT_LRS:
+                ft = finetune_name(run, epochs, lr)
+                res = load(result_stem(ft, solver, 'scale1.0', 'val'))
+                if res is None:
+                    missing.append(ft)
+                    continue
+                m = {**flat(res[0]), **ft_fields(ft)}
+                c = compare(base, res)
+                rows[(epochs, lr)] = {**m, 'd_err_post': c['err_post']}
+                table.append([ft, epochs, f'{lr:g}'] + [m[k] for k in METRIC_KEYS]
+                             + [m['val_loss_before'], m['val_loss_after'], m['train_seconds']] + diff_cells(c))
+                records.append({'split': 'val', 'run': ft, 'task': task, 'seed': 0, 'epochs': epochs, 'lr': lr,
+                                **m, **diff_fields(c)})
+        blocks.append(f'### {LABEL["fmpe"]}, {task}, seed 0')
+        blocks.append(md_table(['run', 'epochs', 'start lr'] + METRIC_HEADERS + FT_HEADERS + DIFF_HEADERS, table))
+        if len(rows) == len(FT_EPOCHS) * len(FT_LRS):
+            selection[task] = select_finetune(rows)
+    if missing:
+        blocks.append('Missing (not run yet): ' + ', '.join(missing))
+    else:
+        SELECTION3.write_text(json.dumps({'solver': solver, 'tasks': selection, 'rule': select_finetune.__doc__},
+                                         indent=2), encoding='utf-8')
+        blocks.append('**Selection (pre-registered rule)**, written to ' + SELECTION3.name + ':')
+        blocks.append(md_table(['task', 'epochs', 'start lr', 'Δ Err_post vs checkpoint (paired)',
+                                'beats the checkpoint'],
+                               [[t, s['epochs'], f"{s['lr']:g}",
+                                 pm({'mean': s['d_err_post_mean'], 'se': s['d_err_post_se']}), s['beats_checkpoint']]
+                                for t, s in selection.items()]))
+    write('part3-grid', blocks, records)
+
+
+def part3_test(solver):
+    selection = json.loads(SELECTION3.read_text(encoding='utf-8'))
+    if selection['solver'] != solver:
+        raise SystemExit(f"the Part 3 selection was made at {selection['solver']}, not {solver}")
+    blocks = [f'## Part 3, test: fine-tuned vs checkpoint, {solver}, evaluation seed 0',
+              '"before" is the checkpoint\'s Part 1 test result: same solver, same machine, same poses and x(0) '
+              'draws. Differences are after − before, per pose, mean ± standard error; criterion: tie if '
+              '|Δ mean Err_post| < 5e-4. Sampling time per sample does not change; the extra cost is the one-off '
+              'fine-tuning time (lr-0 fill epoch included, data rebuild not).']
+    records, missing = [], []
+    for task in TASKS:
+        sel = selection['tasks'][task]
+        epochs, lr = sel['epochs'], sel['lr']
+        blocks.append(f'### {task}: {epochs} epoch(s), start lr {lr:g} (on validation it '
+                      f'{"beats" if sel["beats_checkpoint"] else "does not beat"} the checkpoint)')
+        metric_rows, diff_rows, fmpe = [], [], {}
+        for family in FAMILIES:
+            for run in checkpoints(family, task):
+                ft = finetune_name(run, epochs, lr)
+                before = load(result_stem(run, solver, 'scale1.0', 'test'))
+                after = load(result_stem(ft, solver, 'scale1.0', 'test'))
+                if before is None or after is None:
+                    missing.append(run if before is None else ft)
+                    continue
+                mb, ma = flat(before[0]), {**flat(after[0]), **ft_fields(ft)}
+                c = compare(before, after)
+                d_mean = ma['err_post'] - mb['err_post']
+                if family == 'fmpe':
+                    fmpe[run] = (mb, ma)
+                for state, m in (('before', mb), ('after', ma)):
+                    metric_rows.append([LABEL[family], seed_of(run), state] + [m[k] for k in METRIC_KEYS])
+                diff_rows.append([LABEL[family], seed_of(run), d_mean, criterion_verdict(d_mean)] + diff_cells(c)
+                                 + [ma['val_loss_before'], ma['val_loss_after'], ma['train_seconds']])
+                common = {'split': 'test', 'family': family, 'task': task, 'seed': seed_of(run)}
+                records.append({**common, 'run': run, 'state': 'before', **mb})
+                records.append({**common, 'run': ft, 'state': 'after', 'epochs': epochs, 'lr': lr, **ma,
+                                'd_err_post_mean_of_means': d_mean, 'criterion': criterion_verdict(d_mean),
+                                **diff_fields(c)})
+        blocks.append(md_table(['model', 'seed', 'state'] + METRIC_HEADERS, metric_rows))
+        blocks.append(md_table(['model', 'seed', 'Δ mean Err_post', 'criterion'] + DIFF_HEADERS + FT_HEADERS,
+                               diff_rows))
+        if len(fmpe) == 3:
+            keys = ('err_post', 'pos_median_mm', 'success_1mm_1deg', 'joint_limit_violation', 'coverage_mean')
+            summary = [[state] + [f'{np.mean([v[i][k] for v in fmpe.values()]):.4g} ± '
+                                  f'{np.std([v[i][k] for v in fmpe.values()], ddof=1):.2g}' for k in keys]
+                       for i, state in enumerate(('before', 'after'))]
+            blocks.append(f'{LABEL["fmpe"]}, {task}: mean ± standard deviation over the 3 seeds')
+            blocks.append(md_table(['state', 'Err_post', 'pos. median (mm)', 'success 1 mm/1°',
+                                    'joint-limit viol.', 'coverage'], summary))
+    if missing:
+        blocks.append('Missing (not run yet): ' + ', '.join(missing))
+    write('part3-test', blocks, records)
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument('stage', choices=['part1-val', 'part1-test', 'part2-val', 'part2-tail', 'part2-test',
+                                     'part3-grid', 'part3-test'])
+    p.add_argument('--solver', default=None, help='Parts 2 and 3: default the Part 1 decision')
+    args = p.parse_args(argv)
+    if args.stage.startswith('part1'):
+        part1(args.stage.split('-')[1])
+        return
+    solver = args.solver or (json.loads(DECISION.read_text(encoding='utf-8'))['solver'] if DECISION.exists() else None)
+    if solver is None:
+        p.error('no Part 1 decision yet; pass --solver')
+    if args.stage in ('part2-val', 'part2-tail'):
+        part2_val(solver)
+    elif args.stage == 'part2-test':
+        part2_test(solver)
+    elif args.stage == 'part3-grid':
+        part3_grid(solver)
+    else:
+        if not SELECTION3.exists():
+            p.error(f'no Part 3 selection yet ({SELECTION3.name}); run the part3-grid analysis first')
+        part3_test(solver)
+
+
+if __name__ == '__main__':
+    main()

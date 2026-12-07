@@ -149,14 +149,23 @@ class FMPE(nn.Module):
         return x
 
     @torch.no_grad()
-    def sample(self, y_star, n, steps=32, method='rk4', chunk=200_000, generator=None):
+    def sample(self, y_star, n, steps=32, method='rk4', chunk=200_000, generator=None,
+               latent_scale=1.0, truncate_radius=None):
         """Posterior samples for each y*: x(0) ~ N(0, I)^n, integrate the ODE to t = 1.
 
         y_star: (M, dim_y) raw units, numpy or tensor. Returns (M, n, dim_x) raw
         units, a tensor on the model's device. This is the `sample(y_star, n)`
         interface metrics.evaluate expects (bind steps / method with a lambda).
         Uses nfe(method, steps) network evaluations per sample. `chunk` bounds the
-        number of ODE states integrated at once (memory only)."""
+        number of ODE states integrated at once (memory only).
+
+        Latent settings (post-training, no retraining): truncate_radius redraws every
+        x(0) with |x(0)| > radius (the standard normal restricted to that ball), then
+        latent_scale multiplies x(0). The defaults draw exactly the plain N(0, I)."""
+        if not latent_scale > 0:
+            raise ValueError(f'latent_scale must be positive, got {latent_scale}')
+        if truncate_radius is not None and not truncate_radius > 0:
+            raise ValueError(f'truncate_radius must be positive, got {truncate_radius}')
         dev = self.x_mean.device
         y = torch.as_tensor(np.asarray(y_star, dtype=np.float32) if not torch.is_tensor(y_star) else y_star,
                             dtype=torch.float32, device=dev)
@@ -166,6 +175,13 @@ class FMPE(nn.Module):
         for s in range(0, M * n, chunk):
             y_c = y_n[s:s + chunk]
             x0 = torch.randn(len(y_c), self.x_dims, device=dev, generator=generator)
+            if truncate_radius is not None:
+                outside = x0.norm(dim=1) > truncate_radius
+                while outside.any():
+                    x0[outside] = torch.randn(int(outside.sum()), self.x_dims, device=dev, generator=generator)
+                    outside = x0.norm(dim=1) > truncate_radius
+            if latent_scale != 1.0:
+                x0 = x0 * latent_scale
             out[s:s + chunk] = self.integrate(x0, y_c, steps, method)
         return (out * self.x_std + self.x_mean).view(M, n, self.x_dims)
 

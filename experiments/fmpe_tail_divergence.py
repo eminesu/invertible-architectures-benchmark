@@ -47,6 +47,7 @@ def main():
     p.add_argument('--seed', type=int, default=0)
     p.add_argument('--device', default='cuda')
     p.add_argument('--chunk', type=int, default=100_000)
+    p.add_argument('--tag', default='', help='suffix of the output name, so earlier results are kept (e.g. t2)')
     args = p.parse_args()
     method, steps = args.solver.split(':')
     steps = int(steps)
@@ -80,7 +81,7 @@ def main():
                                 nonfinite_pose_indices=sorted(set(int(v) for v in idx[bad].tolist()))[:50])
         print(f'{run} (alpha={cfg["alpha"]:g}): non-finite {n_bad} of {args.n} '
               f'({n_bad / args.n:.2e}); finite but |x| > 10 rad: {int(big.sum())}', flush=True)
-    path = RESULTS_DIR / f'{bench}_fmpe_tail_divergence_r{args.radius:g}.json'
+    path = RESULTS_DIR / f'{bench}_fmpe_tail_divergence_r{args.radius:g}{"_" + args.tag if args.tag else ""}.json'
     path.write_text(json.dumps(out, indent=2))
     print(f'saved {path}')
 
