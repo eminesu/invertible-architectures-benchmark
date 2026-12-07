@@ -286,3 +286,142 @@ def test_part3_analysis_end_to_end_on_synthetic_results(monkeypatch, tmp_path):
     assert len(rows) == 16 and all(float(r['d_err_post_mean']) < 0 for r in rows if r['state'] == 'after')
     with pytest.raises(SystemExit):
         A.part3_test('midpoint:32')
+
+
+# ---------------------------------------------------------------- Part 3b: fine-tuning on new data
+
+def test_finetune_on_new_data_draws_one_set_per_epoch_and_fills_on_the_own_data():
+    model, train, val = tiny_problem()
+    own = tiny_problem()[0]
+    calls, fill_losses = [], []
+
+    def new_data(e):
+        calls.append(e)
+        _, data, _ = tiny_problem(seed=10 + e)
+        return data
+
+    res = F.finetune(model, train, val, epochs=3, lr=1e-3, weight_decay=1e-5, grad_clip=10.0, batch_size=50,
+                     alpha=1.0, train_for_epoch=new_data)
+    ref = F.finetune(own, train, val, epochs=3, lr=1e-3, weight_decay=1e-5, grad_clip=10.0, batch_size=50, alpha=1.0)
+    assert calls == [0, 1, 2]
+    assert res['rows'][1]['train_loss'] == ref['rows'][1]['train_loss']  # the lr-0 fill ran on the own data
+    assert res['val_loss_after'] != ref['val_loss_after']                # then the data differed
+    assert res['rows'][-1]['lr'] == pytest.approx(0.0, abs=1e-12)
+    with pytest.raises(ValueError):  # the cosine schedule is fixed by the own set's size
+        F.finetune(tiny_problem()[0], train, val, epochs=1, lr=1e-3, weight_decay=1e-5, grad_clip=10.0,
+                   batch_size=50, alpha=1.0, train_for_epoch=lambda e: tuple(t[:100] for t in train))
+
+
+def test_fresh_data_seeds_are_never_the_runs_own():
+    assert F.fresh_data_seeds({'seed': 0, 'data_seed': None}, 20) == list(range(100, 120))
+    with pytest.raises(ValueError):
+        F.fresh_data_seeds({'seed': 0, 'data_seed': 105}, 20)
+    for run in R.ALL:  # and none of the seeds reaches the benchmark's pose seeds
+        import json
+        cfg = json.loads((ROOT / 'experiments' / 'runs' / run / 'config.json').read_text(encoding='utf-8'))
+        assert max(F.fresh_data_seeds(cfg, 20)) + 10_000 < 20_000
+
+
+@pytest.mark.parametrize('run', ['fr3_6d_fmpe_e300_s0', 'fr3_5d_cfmpe_e300_s0'])
+def test_fresh_train_data_is_built_like_the_runs_own_but_new(run):
+    import json
+    cfg = json.loads((ROOT / 'experiments' / 'runs' / run / 'config.json').read_text(encoding='utf-8'))
+    cfg = {**cfg, 'n_train': 64, 'n_val': 8}
+    kind = F.kind_of(cfg)
+    own = F.rebuild_data(cfg, kind)[0]
+    new = F.fresh_train_data(cfg, kind, 100)
+    again = F.fresh_train_data(cfg, kind, 100)
+    other = F.fresh_train_data(cfg, kind, 101)
+    assert len(new) == len(own) == (2 if kind == 'fmpe' else 3)
+    assert all(a.shape == b.shape and a.dtype == b.dtype for a, b in zip(new, own))
+    assert all(np.array_equal(a, b) for a, b in zip(new, again))  # same seed, same set
+    assert not np.array_equal(new[0], own[0]) and not np.array_equal(new[0], other[0])
+    # the own data seed goes through the same path: fresh_train_data at the run's seed is its training set
+    assert all(np.array_equal(a, b) for a, b in zip(F.fresh_train_data(cfg, kind, F.data_seed_of(cfg)), own))
+
+
+def test_fresh_names():
+    assert F.finetune_name('fr3_6d_fmpe_e300_s0', 20, 1e-4, fresh=True) == 'fr3_6d_fmpe_e300_s0_ft20e_lr0.0001_fresh'
+    assert A.seed_of('fr3_6d_fmpe_e300_s2_d0_ft20e_lr0.0001_fresh') == 2
+    assert A.seed_of('fr3_5d_cfmpe_e300_s0_ft20e_lr1e-05_fresh') == 0
+
+
+def test_part3b_plans(monkeypatch, tmp_path):
+    import json
+    monkeypatch.setattr('experiments.run_fr3_task2.subprocess.run', lambda *a, **k: pytest.fail('must not run'))
+    monkeypatch.setattr(R, 'RES', tmp_path / 'results')
+    monkeypatch.setattr(R, 'RUNS', tmp_path / 'runs')
+    val = R.main(['part3b-val', '--solver', 'euler:64'])
+    assert len(val) == 2 * 2 * 2  # 2 tasks x 2 settings x (fine-tune + validation)
+    tuned = [c for c in val if c[2].endswith('finetune_fmpe.py')]
+    assert all('--fresh-data' in c and c[c.index('--epochs') + 1] == '20' for c in tuned)
+    assert {c[c.index('--lr') + 1] for c in tuned} == {'0.0001', '1e-05'}
+    for c in val:
+        if not c[2].endswith('finetune_fmpe.py'):
+            assert c[3].endswith('_fresh') and c[c.index('--split') + 1] == 'val'
+            assert c[c.index('--name') + 1] == c[3] + '_t2'
+    sel = tmp_path / 'sel3b.json'
+    monkeypatch.setattr(R, 'SELECTION3B', sel)
+    sel.write_text(json.dumps({'solver': 'euler:64', 'tasks': {
+        'fr3_6d': {'epochs': 20, 'lr': 1e-4, 'passes': True}, 'fr3_5d': {'epochs': 20, 'lr': 1e-5, 'passes': False}}}))
+    test = R.main(['part3b-test', '--solver', 'euler:64'])
+    assert len(test) == 4 * 2 and all(c[3].startswith('fr3_6d') for c in test)  # fr3_5d stops at validation
+    assert all('--fresh-data' in c for c in test if c[2].endswith('finetune_fmpe.py'))
+    assert all(c[3].endswith('_fresh') for c in test if not c[2].endswith('finetune_fmpe.py'))
+    sel.write_text(json.dumps({'solver': 'euler:64', 'tasks': {
+        t: {'epochs': 20, 'lr': 1e-5, 'passes': False} for t in R.TASKS}}))
+    assert R.main(['part3b-test', '--solver', 'euler:64']) == []
+    with pytest.raises(SystemExit):
+        R.main(['part3b-test', '--solver', 'midpoint:32'])
+
+
+def test_part3b_selection_rule():
+    def d(mean, se=1e-4):
+        return {'mean': mean, 'se': se, 'counts': abs(mean) > 2 * se}
+
+    def r(err, d_err, d_pos):
+        return {'err_post': err, 'd_err_post': d(d_err), 'd_pos': d(d_pos, 1e-3)}
+    both = {(20, 1e-4): r(0.0125, -5e-4, 0.0), (20, 1e-5): r(0.0127, -3e-4, 0.0)}
+    assert A.select_fresh(both)['lr'] == 1e-4 and A.select_fresh(both)['passes']
+    pos_worse = {(20, 1e-4): r(0.0120, -1e-3, +0.01), (20, 1e-5): r(0.0127, -3e-4, +0.001)}
+    sel = A.select_fresh(pos_worse)  # the lower Err_post fails on position, so the other one wins
+    assert (sel['lr'], sel['passes']) == (1e-5, True)
+    none = {(20, 1e-4): r(0.0129, -1e-4, 0.0), (20, 1e-5): r(0.0131, 1e-4, 0.0)}
+    sel = A.select_fresh(none)
+    assert (sel['lr'], sel['passes']) == (1e-4, False)
+
+
+def test_part3b_analysis_end_to_end_on_synthetic_results(monkeypatch, tmp_path):
+    import csv
+    import json
+    res, runs = tmp_path / 'results', tmp_path / 'runs'
+    for name, value in (('RES', res), ('RUNS', runs), ('OUT', tmp_path / 'analysis'),
+                        ('SELECTION3B', tmp_path / 'analysis' / 'sel3b.json')):
+        monkeypatch.setattr(A, name, value)
+    (tmp_path / 'analysis').mkdir()
+    solver = 'euler:64'
+    for task in R.TASKS:  # new data at lr 1e-4 helps on fr3_6d only; own data never helps
+        run = R.checkpoints('fmpe', task)[0]
+        fake_result(res, R.result_stem(run, solver, 'scale1.0', 'val'), 0.0130)
+        for epochs, lr in R.FRESH_SETTINGS:
+            fake_result(res, R.result_stem(F.finetune_name(run, epochs, lr), solver, 'scale1.0', 'val'), 0.0131)
+            good = task == 'fr3_6d' and lr == 1e-4
+            ft = F.finetune_name(run, epochs, lr, fresh=True)
+            fake_result(res, R.result_stem(ft, solver, 'scale1.0', 'val'), 0.0120 if good else 0.0131)
+            (runs / ft).mkdir(parents=True)
+            (runs / ft / 'summary.json').write_text(json.dumps({'val_loss_before': 3.2, 'val_loss_after': 3.18,
+                                                                'train_seconds': 520.0, 'fresh_data_seconds': 120.0}))
+    A.part3b_val(solver)
+    sel = json.loads(A.SELECTION3B.read_text(encoding='utf-8'))
+    assert sel['tasks']['fr3_6d']['passes'] and sel['tasks']['fr3_6d']['lr'] == 1e-4
+    assert not sel['tasks']['fr3_5d']['passes']
+    rows = list(csv.DictReader(open(tmp_path / 'analysis' / 'fr3_task2_part3b-val.csv', encoding='utf-8')))
+    new = [r for r in rows if r['data'] == 'new']
+    assert len(new) == 4 and all(r['vs_own_err_post_mean'] for r in new)
+    for run in R.checkpoints('fmpe', 'fr3_6d') + R.checkpoints('cfmpe', 'fr3_6d'):
+        fake_result(res, R.result_stem(run, solver, 'scale1.0', 'test'), 0.0130)
+        fake_result(res, R.result_stem(F.finetune_name(run, 20, 1e-4, fresh=True), solver, 'scale1.0', 'test'), 0.0125)
+    A.part3_test(solver, 'part3b-test')
+    md = (tmp_path / 'analysis' / 'fr3_task2_part3b-test.md').read_text(encoding='utf-8')
+    assert 'Missing' not in md and 'fr3_5d: no setting passed' in md
+    assert md.count('| before |') == md.count('| after |') == 4 + 1

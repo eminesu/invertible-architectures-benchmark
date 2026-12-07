@@ -1,6 +1,6 @@
 # FR3 Task 2: sampling and post-training optimisation
 
-**Status: draft, all three parts run (2026-12-07).** The decision rules below were written on 2026-12-06,
+**Status: draft. Parts 1–3 and Part 3b (post hoc) run (2026-12-07).** The decision rules below were written on 2026-12-06,
 before any Task 2 run, and are not changed after seeing results. A summary is at the end.
 
 ## Scope
@@ -116,6 +116,35 @@ The first version of this rule (written before the code) said "the same setting 
 checkpoints". It was made precise when the code was written, before any Part 3 run: the grid is run per
 task, so the setting is chosen per task.
 
+### Part 3b: fine-tuning on new data (added on 2026-12-07, after the Part 3 results)
+
+This part was decided after Part 3 had been run and analysed, so it is a post-hoc exploration. It is
+reported separately and does not change the Part 3 result. Its rule was written here before any Part 3b
+run.
+
+- **Why.** Part 3 continued training on the 10⁶ samples each checkpoint had already seen 300 times, and
+  found no gain. The checkpoints' final training loss is below their validation loss (FMPE seed 0: by 0.058
+  on `fr3_6d`, 0.029 on `fr3_5d`). On `fr3_6d` that gap was near 0 at epoch 50. So the models may be partly
+  memorising their training data. Part 3b tests whether training on samples they have not seen helps.
+- **Method.** As Part 3, except the data of the fine-tuning epochs:
+  - unchanged: the lr-0 fill epoch on the run's own data, Adam, the cosine to 0, the loss, batch, weight
+    decay and clip, the validation loss on the run's own 20k validation pairs, and the model's
+    normalisation;
+  - changed: each fine-tuning epoch uses a new training set of 10⁶ samples from the same prior and forward
+    model. Epoch e (from 0) uses data seed 100 + e, which is generator seed 10 100 + e, as in the training
+    scripts. These seeds differ from every training data seed in the repository (0–2) and from the
+    benchmark pose seeds (20210126 test, 20210127 validation).
+- **Settings.** FMPE seed 0, each task: 20 epochs × start lr 10⁻⁴ and 10⁻⁵, each scored on validation at
+  the Part 1 solver. The grid's 20-epoch runs on the run's own data are the control: same schedule, same
+  seed, and the data is the only difference.
+- **Rule.** For each task, a setting passes if, on validation, its Err_post is lower than the checkpoint's
+  by more than 2 standard errors (paired), and its median position error is not higher by more than 2
+  standard errors. If both pass, the lower Err_post wins (ties: the lower lr). A task with a passing
+  setting runs it on test on all four checkpoints, fine-tuned on the same new data, against their Part 1
+  test results. A task without one stops at validation.
+- **Time.** About 26 s per epoch: 20 s of training and about 6 s to draw the data. One fine-tune takes
+  about 9 minutes.
+
 ## How to run
 
 Each stage prints its plan unless `--execute` is given. Finished jobs are skipped, so a stage can be
@@ -135,10 +164,15 @@ restarted. Each stage is followed by its analysis, which writes `metrics/analysi
 .venv\Scripts\python.exe experiments\analyze_fr3_task2.py part3-grid     # writes fr3_task2_part3_selection.json
 .venv\Scripts\python.exe experiments\run_fr3_task2.py part3-test --execute
 .venv\Scripts\python.exe experiments\analyze_fr3_task2.py part3-test
+.venv\Scripts\python.exe experiments\run_fr3_task2.py part3b-val --execute
+.venv\Scripts\python.exe experiments\analyze_fr3_task2.py part3b-val     # writes fr3_task2_part3b_selection.json
+.venv\Scripts\python.exe experiments\run_fr3_task2.py part3b-test --execute   # only tasks with a passing setting
+.venv\Scripts\python.exe experiments\analyze_fr3_task2.py part3b-test
 ```
 
 All result names carry `_t2`, for example `fr3_6d_fr3_6d_fmpe_e300_s0_t2_midpointx32_ls0.5_val.json`, so
-no Task 1 result is overwritten. Fine-tuned runs are written to `experiments/runs/<run>_ft<E>e_lr<lr>/`.
+no Task 1 result is overwritten. Fine-tuned runs are written to `experiments/runs/<run>_ft<E>e_lr<lr>/`,
+and to `experiments/runs/<run>_ft<E>e_lr<lr>_fresh/` when trained on new data (Part 3b).
 
 ## Code changes
 
@@ -158,7 +192,9 @@ no Task 1 result is overwritten. Fine-tuned runs are written to `experiments/run
   kept.
 - New: `experiments/finetune_fmpe.py` (Part 3). It fine-tunes an FMPE or cFMPE run from its `model.pt`
   and writes a new run folder (`config.json`, `log.csv`, `summary.json`, `model.pt`). The original run is
-  not touched, and the script refuses to overwrite a finished fine-tuned run.
+  not touched, and the script refuses to overwrite a finished fine-tuned run. With `--fresh-data`
+  (Part 3b), each fine-tuning epoch draws a new training set (data seed 100 + epoch); the script refuses
+  seeds that equal the run's own data seed, and records each set's seed and sha256 in `summary.json`.
 - New: `experiments/run_fr3_task2.py` (driver), `experiments/analyze_fr3_task2.py` (tables and rules) and
   `tests/test_fr3_task2.py`. Tests for the latent settings are added to `tests/test_fmpe.py`. The Part 3
   tests use a tiny model on the CPU: the lr-0 epoch leaves the weights unchanged, fine-tuning moves only
@@ -252,7 +288,7 @@ Calibration on test:
 
 - **The accuracy gain is real and consistent.** At scale 0.25 the median position error falls on every
   checkpoint (paired: −0.29 to −0.37 mm for FMPE, −0.65 and −0.89 mm for cFMPE). Success at 1 mm / 1° rises
-  by 1.5 to 2.2 times, and joint-limit violations fall by 4.5 to 7 times. The seed spread is far smaller
+  by 1.5 to 2.2 times, and joint-limit violations fall by 4.4 to 6.7 times. The seed spread is far smaller
   than these changes.
 - **The price is the posterior.** Coverage falls from 0.97–0.99 to 0.30–0.41. Both marginal and joint
   calibration become strongly over-confident, and the samples cover about half the spread of the ground
@@ -377,10 +413,122 @@ and data does not improve them. The checkpoints sit in a minimum of their traini
 The setting chosen on validation by the pre-registered rule is a tie on Err_post and slightly worse on
 pose on all eight test checkpoints. The benchmark keeps the Task 1 checkpoints.
 
-Not tested: fine-tuning on new training data. All checkpoints saw the same 10⁶ training samples 300
-times. Their final training loss is below their validation loss (by 0.058 on `fr3_6d` and 0.029 on
-`fr3_5d`, FMPE seed 0). On `fr3_6d` the gap was near 0 at epoch 50. Task 1 Part D found that this gap grows with
-model size, so the models may be partly memorising their training data.
+This holds for training on the data the models were trained on. Training on new data was tried
+afterwards, as Part 3b.
+
+### Part 3b (post hoc): fine-tuning on new data
+
+**Validation (FMPE seed 0, Euler × 64), run on 2026-12-07.** Full table:
+`metrics/analysis/fr3_task2_part3b-val.{md,csv}`; selection in `fr3_task2_part3b_selection.json`.
+
+All four fine-tunes started from the right weights and data: the data sha256 matched the record, and the
+validation loss before fine-tuning equalled the run's last logged value. Each drew 20 new training sets of
+10⁶ samples (data seeds 100–119), so both learning rates of a task see the same data. The 40 sets (20 per
+task) have distinct sha256, none equal to the run's own. One fine-tune took about 505 s, about 90 s of
+which went to drawing the data.
+
+"own" is the Part 3 grid run with the same schedule (the control), "new" the run on new data.
+Differences are fine-tuned − checkpoint, paired, mean ± standard error.
+
+| task | data | start lr | val loss after (before: 3.20140 / 4.51060) | Err_post | Δ Err_post | Δ median pos. (mm) | success 1 mm/1° | joint-limit viol. |
+|---|---|---|---|---|---|---|---|---|
+| fr3_6d | checkpoint | – | – | 0.01316 | – | – | 0.105 | 0.043 |
+| fr3_6d | own | 10⁻⁴ | 3.20207 | 0.01316 | +6 × 10⁻⁷ ± 1.5 × 10⁻⁴ | −0.001 ± 0.014 | 0.107 | 0.044 |
+| fr3_6d | new | 10⁻⁴ | 3.19234 | 0.01217 | −9.8 × 10⁻⁴ ± 2.1 × 10⁻⁴ | −0.018 ± 0.015 | 0.107 | 0.049 |
+| fr3_6d | own | 10⁻⁵ | 3.20113 | 0.01315 | −6 × 10⁻⁶ ± 5.7 × 10⁻⁵ | −0.005 ± 0.009 | 0.107 | 0.044 |
+| fr3_6d | new | 10⁻⁵ | 3.19668 | 0.01268 | −4.8 × 10⁻⁴ ± 1.4 × 10⁻⁴ | −0.013 ± 0.008 | 0.107 | 0.049 |
+| fr3_5d | checkpoint | – | – | 0.001753 | – | – | 0.192 | 0.032 |
+| fr3_5d | own | 10⁻⁴ | 4.51091 | 0.001781 | +2.8 × 10⁻⁵ ± 2.0 × 10⁻⁵ | −0.016 ± 0.010 | 0.194 | 0.032 |
+| fr3_5d | new | 10⁻⁴ | 4.50785 | 0.001651 | −1.02 × 10⁻⁴ ± 3.5 × 10⁻⁵ | −0.044 ± 0.010 | 0.200 | 0.034 |
+| fr3_5d | own | 10⁻⁵ | 4.51022 | 0.001759 | +5.6 × 10⁻⁶ ± 9.1 × 10⁻⁶ | −0.002 ± 0.005 | 0.192 | 0.031 |
+| fr3_5d | new | 10⁻⁵ | 4.50858 | 0.001689 | −6.4 × 10⁻⁵ ± 2.0 × 10⁻⁵ | −0.014 ± 0.005 | 0.195 | 0.034 |
+
+- **New data lowers Err_post** on both tasks at both learning rates, each beyond 2 standard errors:
+  - `fr3_6d`: by 7.5 % at lr 10⁻⁴ and 3.6 % at 10⁻⁵. At 10⁻⁴ the decrease (9.8 × 10⁻⁴) is also beyond
+    the criterion's 5 × 10⁻⁴ tie threshold, the first Task 2 change that is.
+  - `fr3_5d`: by 5.8 % and 3.7 %.
+- **The data makes the difference, not the schedule.** The same schedule on the run's own data changes
+  nothing beyond 2 standard errors. Paired against it, new data lowers Err_post by 9.9 × 10⁻⁴ ± 2.3 × 10⁻⁴
+  and 4.7 × 10⁻⁴ ± 1.4 × 10⁻⁴ on `fr3_6d`, and by 1.30 × 10⁻⁴ ± 3.1 × 10⁻⁵ and 7.0 × 10⁻⁵ ± 2.1 × 10⁻⁵ on
+  `fr3_5d`.
+- **Validation loss.** It falls by 0.009 and 0.005 on `fr3_6d` and by 0.003 and 0.002 on `fr3_5d`. The
+  own-data runs end within 0.0007 of the start. The task with the larger train–validation gap (`fr3_6d`)
+  gains more.
+- **Pose is never worse.** The median position error falls on all four, beyond 2 standard errors on
+  `fr3_5d` (−0.044 mm at 10⁻⁴, −0.014 mm at 10⁻⁵). There, success at 1 mm / 1° rises from 0.192 to 0.200.
+- **Side effect: more samples outside the joint limits.** Joint-limit violation rises on all four new-data
+  runs, paired per pose:
+  - `fr3_6d`: 0.043 → 0.049, by 0.0055 ± 0.0006 and 0.0060 ± 0.0005;
+  - `fr3_5d`: 0.032 → 0.034, by 0.0026 ± 0.0004 and 0.0027 ± 0.0003;
+  - own-data runs: by 0.0005, at most 2 standard errors.
+
+  Coverage rises slightly (0.986 → 0.987 and 0.977 → 0.978). The rule does not use joint limits, but
+  success at 1 mm / 1° counts a violation as a failure, and it does not fall. The prior is uniform within
+  the joint limits, so every training sample lies inside them. A possible reading, not tested here: the
+  model trained on new data spreads its samples slightly wider, and more of them cross the limits.
+
+**Selection (rule written before the runs): 20 epochs, start lr 10⁻⁴, on new data, for both tasks.** Both
+settings pass on both tasks, and 10⁻⁴ has the lower Err_post. By the rule, this setting runs on test on all
+four checkpoints of each task, fine-tuned on the same new data (data seeds 100–119).
+
+**Test (20 epochs, start lr 10⁻⁴, new data, all 8 checkpoints, Euler × 64), run on 2026-12-07.** Full
+tables: `metrics/analysis/fr3_task2_part3b-test.{md,csv}`. "Before" is each checkpoint's Part 1 test
+result. All six new fine-tunes started from the right weights and data, as in validation.
+
+Fine-tuned − checkpoint, paired, mean ± standard error; FMPE ranges are over the three seeds.
+
+| model | task | Δ Err_post (paired) | relative | criterion | Δ median pos. (mm) | Δ Err_resim | success 1 mm/1° | success 10 mm/5° | joint-limit viol. | coverage |
+|---|---|---|---|---|---|---|---|---|---|---|
+| FMPE α = 1 3M | fr3_6d | −7.6 to −9.5 × 10⁻⁴ (± 1.1 × 10⁻⁴) | −5.9 to −7.3 % | better | −0.030 to −0.043 (± 0.007) | +20 to +26 % | 0.099 → 0.101–0.103 | 0.941 → 0.935–0.936 | 0.048 → 0.053–0.054 | 0.986 → 0.987 |
+| cFMPE 3M | fr3_6d | −1.45 × 10⁻³ ± 1.9 × 10⁻⁴ | −7.9 % | better | −0.038 ± 0.010 | +21 % | 0.079 → 0.082 | 0.894 → 0.886 | 0.053 → 0.062 | 0.975 → 0.979 |
+| FMPE α = 1 3M | fr3_5d | −0.90 to −1.18 × 10⁻⁴ (± 2 × 10⁻⁵) | −5.4 to −6.9 % | tie | −0.029 to −0.043 (± 0.005) | +1 to +19 % | 0.177–0.182 → 0.185–0.187 | 0.960–0.962 → 0.957–0.959 | 0.033–0.035 → 0.036–0.038 | 0.978 → 0.979 |
+| cFMPE 3M | fr3_5d | −1.92 × 10⁻⁴ ± 3 × 10⁻⁵ | −8.4 % | tie | −0.030 ± 0.006 | +14 % | 0.165 → 0.169 | 0.944 → 0.939 | 0.036 → 0.042 | 0.974 → 0.976 |
+
+FMPE, mean ± standard deviation over the three seeds:
+
+| task | state | Err_post | median pos. (mm) | success 1 mm/1° | joint-limit viol. |
+|---|---|---|---|---|---|
+| fr3_6d | checkpoint | 0.01304 ± 0.00014 | 2.435 ± 0.009 | 0.0993 ± 0.0004 | 0.0485 ± 0.0001 |
+| fr3_6d | new data | 0.01217 ± 0.00011 | 2.400 ± 0.014 | 0.1027 ± 0.0012 | 0.0535 ± 0.0003 |
+| fr3_5d | checkpoint | 0.001677 ± 0.000035 | 1.903 ± 0.017 | 0.1797 ± 0.0021 | 0.0338 ± 0.0007 |
+| fr3_5d | new data | 0.001576 ± 0.000021 | 1.867 ± 0.013 | 0.1859 ± 0.0014 | 0.0370 ± 0.0007 |
+
+- **Err_post falls on all eight checkpoints**, by 5.4 to 8.4 %, each by 5 to 9 standard errors. On
+  `fr3_6d` the decrease is beyond the criterion's 5 × 10⁻⁴ tie threshold on all four. On `fr3_5d`, whose
+  Err_post is about 8 times smaller, it is a tie under that rule. The FMPE three-seed mean falls by 6.7 %
+  (`fr3_6d`) and 6.0 % (`fr3_5d`), about six and three times the seed standard deviation. Validation
+  predicted this (FMPE seed 0: −7.5 % and −5.8 % on validation, −6.9 % and −5.4 % on test).
+- **The typical sample is closer to the target.** The median position error falls on all eight, by
+  0.029–0.043 mm (1.2–2.3 %), beyond 2 standard errors. The median rotation or axis error falls beyond 2
+  standard errors on four and does not rise beyond 2 standard errors on any. Success at 1 mm / 1° rises on all eight.
+- **More samples land far off.** The tail moves the other way:
+  - Err_resim (a mean over poses) rises by 14–26 % on six checkpoints, beyond 2 standard errors; on FMPE
+    `fr3_5d` seeds 0 and 1 the rise is within noise. Its median rises only 2–11 %, so a minority of poses
+    or samples drives it. The Part 3 fine-tunes on the run's own data left Err_resim unchanged.
+  - Success at 10 mm / 5° falls by 0.3–0.8 points on all eight.
+  - Joint-limit violation rises on all eight, by 9–18 % (paired, 15 to 21 standard errors).
+  - Coverage rises slightly on all eight (by 0.001–0.003, beyond 2 standard errors).
+
+  Together this reads as a slightly wider sample distribution: closer to the ground-truth posterior
+  (Err_post, coverage) and centred closer to the target, but with more samples in the tails and across the
+  joint limits.
+- **cFMPE gains the most**, as its validation loss suggested (−0.020 on `fr3_6d` and −0.011 on `fr3_5d`,
+  against −0.009 and −0.003 to −0.005 for FMPE). It also shows the largest rise in joint-limit violations.
+- **Unchanged:** no divergence (no non-finite sample, no joint beyond 10 rad); sampling time (294–320 s
+  per 10⁶ samples).
+- **Cost:** 501–517 s of fine-tuning per checkpoint on this laptop, of which about 90 s draw the data.
+
+**Conclusion for Part 3b.** The 3M checkpoints are limited by their fixed training set. Twenty more
+epochs on new samples from the same simulator lower Err_post by 5–8 % on every checkpoint, and bring the
+typical sample closer to its target. The same twenty epochs on the old data change nothing. For
+comparison, Task 1 Part D's 10M model (one seed, `fr3_6d` FMPE) was 3.2 % below the 3M three-seed mean, at
+about three times the parameters and a full 300-epoch training run.
+
+The price is a wider tail: higher Err_resim, lower success at 10 mm / 5°, and more joint-limit
+violations. Whether the fine-tuned checkpoints should replace the Task 1 ones is not decided by any rule
+here. It depends on which metric the benchmark puts first. The finding that does not depend on it: the
+training setup (10⁶ fixed samples, 300 epochs) holds these models back, and drawing new data during
+training is cheap.
 
 ## Summary
 
@@ -388,6 +536,10 @@ model size, so the models may be partly memorising their training data.
 |---|---|---|---|
 | 1 | midpoint × 32 vs Euler × 64 | midpoint: Err_post about 1–4 % lower (a tie under 5 × 10⁻⁴), pose clearly worse, same time | Euler × 64 |
 | 2 | Gaussian tails | tails cause no divergence in normal runs; truncation changes nothing that matters; shrinking x(0) trades the posterior for per-sample accuracy | scale 1.0, no truncation |
-| 3 | a few more optimisation steps | no gain on Err_post, slightly worse pose | Task 1 checkpoints |
+| 3 | a few more optimisation steps, own data | no gain on Err_post, slightly worse pose | Task 1 checkpoints |
+| 3b (post hoc) | the same, on new data | Err_post 5–8 % lower on all 8 test checkpoints, typical sample closer; wider tail (Err_resim, success at 10 mm / 5°, joint limits) | open: a decision for the benchmark |
 
-None of the three changes the benchmark's setting. The Task 1 numbers remain the reference.
+Criteria 1–3 do not change the benchmark's setting. Part 3b is the only change in Task 2 that improves
+the models on the primary metric. It shows that the 3M models are limited by their fixed training set.
+Whether to adopt the fine-tuned checkpoints, or to train with new data from the start, is left to the
+benchmark owners.

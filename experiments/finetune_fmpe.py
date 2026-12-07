@@ -16,6 +16,11 @@ The fine-tuning keeps everything of the run except the schedule:
 - then the lr follows a cosine from --lr to 0 over --epochs epochs.
 - the validation loss with the training script's fixed noise is logged before fine-tuning and after every
   epoch. The value before should equal the run's last logged validation loss.
+
+--fresh-data (Part 3b) changes one thing: each fine-tuning epoch e (from 0) trains on a new training set of
+the run's size, drawn like the run's own from data seed FRESH_SEED_BASE + e (generator seed 10000 + it, as
+in the training scripts). The lr-0 fill, the validation loss and the normalisation stay the run's own.
+Output: <run>_ft<E>e_lr<lr>_fresh. Each set's seed and sha256 are written to summary.json.
 """
 
 import argparse
@@ -35,10 +40,19 @@ from experiments.train_fmpe import RUNS, array_sha256, pick_device
 
 ROOT = Path(__file__).resolve().parents[1]
 PARTC_DATA = ROOT / 'metrics' / 'analysis' / 'fr3_shared_ground_truth_convergence_seeds_partc_data.csv'
+FRESH_SEED_BASE = 100  # --fresh-data: epoch e trains on data seed 100 + e (the runs use data seeds 0-2)
 
 
-def finetune_name(run, epochs, lr):
-    return f'{run}_ft{epochs}e_lr{lr:g}'
+def finetune_name(run, epochs, lr, fresh=False):
+    return f'{run}_ft{epochs}e_lr{lr:g}' + ('_fresh' if fresh else '')
+
+
+def fresh_data_seeds(cfg, epochs, base=FRESH_SEED_BASE):
+    """Data seeds of the new training sets, one per fine-tuning epoch; never the run's own data seed."""
+    seeds = [base + e for e in range(epochs)]
+    if data_seed_of(cfg) in seeds:
+        raise ValueError(f'fresh data seed {data_seed_of(cfg)} is the run\'s own data seed')
+    return seeds
 
 
 def kind_of(cfg):
@@ -68,6 +82,17 @@ def rebuild_data(cfg, kind):
     from experiments.train_conditional_fmpe import cfmpe_data
     return cfmpe_data(cfg['problem'], cfg['n_train'], cfg['n_val'], data_seed, tuple(cfg['prior_range']),
                       cfg['nominal_fraction'])
+
+
+def fresh_train_data(cfg, kind, data_seed):
+    """A training set like the run's own (same size, prior and forward model) from another data seed;
+    the generator seed is 10000 + data_seed, as in fmpe_data / cfmpe_data. No validation set."""
+    if kind == 'fmpe':
+        from data.toy_data import make_dataset
+        return make_dataset(cfg['problem'], cfg['n_train'], seed=10_000 + data_seed)
+    from experiments.fr3_fif_cfmpe_adapters import make_conditional_dataset
+    return make_conditional_dataset(cfg['problem'], cfg['n_train'], 10_000 + data_seed, tuple(cfg['prior_range']),
+                                    cfg['nominal_fraction'])
 
 
 def expected_data_sha256(run, cfg, partc_csv=PARTC_DATA):
@@ -122,9 +147,11 @@ def run_epoch(model, opt, tensors, batch_size, grad_clip, sched=None):
 
 
 def finetune(model, train, val, *, epochs, lr, weight_decay, grad_clip, batch_size, alpha, fill_epochs=1,
-             seed=0, log=None):
-    """Fine-tune model in place. train / val: tuples of tensors on the model's device. Returns a dict
-    with the validation loss before and after, per-epoch rows and the times."""
+             seed=0, log=None, train_for_epoch=None):
+    """Fine-tune model in place. train / val: tuples of tensors on the model's device. train_for_epoch: if
+    given, fine-tuning epoch e trains on train_for_epoch(e) (same size as train) instead of train; the lr-0
+    fill always uses train. Returns a dict with the validation loss before and after, per-epoch rows and
+    the times."""
     torch.manual_seed(seed)
     g = torch.Generator().manual_seed(1)  # the training scripts' fixed validation noise
     n_val, x_dims = len(val[0]), val[0].shape[1]
@@ -156,7 +183,11 @@ def finetune(model, train, val, *, epochs, lr, weight_decay, grad_clip, batch_si
     steps = len(train[0]) // batch_size
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=max(1, epochs * steps))
     for e in range(epochs):
-        train_loss = run_epoch(model, opt, train, batch_size, grad_clip, sched)
+        data = train if train_for_epoch is None else train_for_epoch(e)
+        if len(data[0]) != len(train[0]):
+            raise ValueError(f'epoch {e}: {len(data[0])} training rows, the schedule assumes {len(train[0])}')
+        train_loss = run_epoch(model, opt, data, batch_size, grad_clip, sched)
+        del data
         record(e, 'fine-tune', train_loss, sched.get_last_lr()[0], t0)
     return {'val_loss_before': rows[0]['val_loss'], 'val_loss_after': rows[-1]['val_loss'], 'rows': rows,
             'fill_seconds': fill_seconds, 'seconds': time.time() - t0}
@@ -170,7 +201,9 @@ def main(argv=None):
     p.add_argument('--fill-epochs', type=int, default=1, help="epochs at lr 0 that fill Adam's state")
     p.add_argument('--seed', type=int, default=0, help='batch order and loss noise of the fine-tuning')
     p.add_argument('--device', default='auto')
-    p.add_argument('--name', default=None, help='output run name; default <run>_ft<E>e_lr<lr>')
+    p.add_argument('--name', default=None, help='output run name; default <run>_ft<E>e_lr<lr>[_fresh]')
+    p.add_argument('--fresh-data', action='store_true',
+                   help=f'train each fine-tuning epoch on a new training set (data seed {FRESH_SEED_BASE} + epoch)')
     args = p.parse_args(argv)
     if args.epochs < 1 or args.fill_epochs < 0 or not (math.isfinite(args.lr) and args.lr > 0):
         p.error('need --epochs >= 1, --fill-epochs >= 0 and a positive --lr')
@@ -178,7 +211,11 @@ def main(argv=None):
     src = Path(RUNS) / args.run
     cfg = json.loads((src / 'config.json').read_text(encoding='utf-8'))
     kind = kind_of(cfg)
-    name = args.name or finetune_name(args.run, args.epochs, args.lr)
+    try:
+        fresh_seeds = fresh_data_seeds(cfg, args.epochs) if args.fresh_data else None
+    except ValueError as err:
+        p.error(str(err))
+    name = args.name or finetune_name(args.run, args.epochs, args.lr, fresh=args.fresh_data)
     out = Path(RUNS) / name
     if (out / 'model.pt').exists():
         p.error(f'{out} is already done (model.pt exists); choose another --name')
@@ -213,8 +250,21 @@ def main(argv=None):
                            'fill_epochs': args.fill_epochs, 'seed': args.seed, 'optimizer': 'Adam',
                            'schedule': f'{args.fill_epochs} epoch(s) at lr 0, then cosine from lr to 0',
                            'weight_decay': cfg['weight_decay'], 'grad_clip': cfg['grad_clip'],
-                           'batch_size': cfg['batch_size'], 'loss': 'flow matching, as the run'}}
+                           'batch_size': cfg['batch_size'], 'loss': 'flow matching, as the run',
+                           'train_data': ('the run\'s own' if fresh_seeds is None else
+                                          f'a new set per fine-tuning epoch, data seeds {fresh_seeds[0]}-'
+                                          f'{fresh_seeds[-1]}; the lr-0 fill and the validation loss on the '
+                                          f'run\'s own data'),
+                           'fresh_data_seeds': fresh_seeds}}
     (out / 'config.json').write_text(json.dumps(config, indent=2), encoding='utf-8')
+
+    fresh_log = []  # (data seed, sha256 of the training set, seconds to draw it)
+
+    def fresh_epoch(e):
+        t_ = time.time()
+        arrays = fresh_train_data(cfg, kind, fresh_seeds[e])
+        fresh_log.append((fresh_seeds[e], array_sha256(*arrays), time.time() - t_))
+        return tuple(torch.from_numpy(a).to(device) for a in arrays)
 
     log_path = out / 'log.csv'
     with open(log_path, 'w', newline='', encoding='utf-8') as f:
@@ -229,8 +279,12 @@ def main(argv=None):
 
         res = finetune(model, train, val, epochs=args.epochs, lr=args.lr, weight_decay=cfg['weight_decay'],
                        grad_clip=cfg['grad_clip'], batch_size=cfg['batch_size'], alpha=cfg['alpha'],
-                       fill_epochs=args.fill_epochs, seed=args.seed, log=log)
+                       fill_epochs=args.fill_epochs, seed=args.seed, log=log,
+                       train_for_epoch=fresh_epoch if args.fresh_data else None)
 
+    shas = [sha_ for _, sha_, _ in fresh_log]
+    if len(set(shas)) != len(shas) or expected['train'] in shas:  # cannot happen with distinct seeds
+        raise RuntimeError('the fresh training sets are not all new; model.pt not written')
     torch.save(model.state_dict(), out / 'model.pt')
     logged = None
     src_log = src / 'log.csv'
@@ -242,7 +296,11 @@ def main(argv=None):
                'fill_epochs': args.fill_epochs, 'val_loss_logged_by_run': logged,
                'val_loss_before': res['val_loss_before'], 'val_loss_after': res['val_loss_after'],
                'train_seconds': res['seconds'], 'fill_seconds': res['fill_seconds'],
-               'data_seconds': data_seconds, 'device': str(device), 'gpu': config['gpu']}
+               'data_seconds': data_seconds, 'device': str(device), 'gpu': config['gpu'],
+               'fresh_data': args.fresh_data}
+    if args.fresh_data:
+        summary.update(fresh_data_seeds=[s_ for s_, _, _ in fresh_log], fresh_train_sha256=shas,
+                       fresh_data_seconds=sum(t_ for _, _, t_ in fresh_log))
     (out / 'summary.json').write_text(json.dumps(summary, indent=2), encoding='utf-8')
     print(json.dumps(summary, indent=2))
     if logged is not None and abs(logged - res['val_loss_before']) > 1e-3:

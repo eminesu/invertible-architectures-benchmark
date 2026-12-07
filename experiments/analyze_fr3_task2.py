@@ -7,6 +7,8 @@ docs/reports/2026-12-06_fr3-task2-sampling.md, fixed before any run).
     .venv/Scripts/python.exe experiments/analyze_fr3_task2.py part2-test
     .venv/Scripts/python.exe experiments/analyze_fr3_task2.py part3-grid    # writes the fine-tuning selection
     .venv/Scripts/python.exe experiments/analyze_fr3_task2.py part3-test
+    .venv/Scripts/python.exe experiments/analyze_fr3_task2.py part3b-val    # writes the Part 3b selection
+    .venv/Scripts/python.exe experiments/analyze_fr3_task2.py part3b-test
 
 Every comparison is paired: both results score the same poses from the same x(0) draws (evaluation seed
 0), and the per-pose differences give a mean and its standard error. A difference counts when it is more
@@ -27,9 +29,10 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from experiments.finetune_fmpe import finetune_name
-from experiments.run_fr3_task2 import (ALL, CFMPE_TAG, DECISION, FAMILIES, FT_EPOCHS, FT_LRS, LATENTS, OUT, RES,
-                                       RUNS, SEED0, SELECTION, SELECTION3, SOLVERS, TAIL_RADIUS, TASKS,
-                                       calibration_stem, checkpoints, family_of, result_stem, tail_stem, task_of)
+from experiments.run_fr3_task2 import (ALL, CFMPE_TAG, DECISION, FAMILIES, FRESH_SETTINGS, FT_EPOCHS, FT_LRS,
+                                       LATENTS, OUT, RES, RUNS, SEED0, SELECTION, SELECTION3, SELECTION3B, SOLVERS,
+                                       TAIL_RADIUS, TASKS, calibration_stem, checkpoints, family_of, result_stem,
+                                       tail_stem, task_of)
 
 CRITERION_TIE = 5e-4  # the criterion's oracle noise on Err_post
 Z = 2.0               # standard errors for a paired difference to count
@@ -40,8 +43,8 @@ LABEL = {'fmpe': 'FMPE α=1 3M', 'cfmpe': 'cFMPE 3M'}
 # ---------------------------------------------------------------- loading
 
 def seed_of(run):
-    """Training seed of a Task 1 run or of its fine-tuned copy (<run>_ft<E>e_lr<lr>)."""
-    return int(re.search(r'_s(\d+)(_d\d+)?(_ft\d+e_lr[^_]+)?$', run).group(1))
+    """Training seed of a Task 1 run or of its fine-tuned copy (<run>_ft<E>e_lr<lr>[_fresh])."""
+    return int(re.search(r'_s(\d+)(_d\d+)?(_ft\d+e_lr[^_]+(_fresh)?)?$', run).group(1))
 
 
 def load(stem):
@@ -390,7 +393,8 @@ def part2_test(solver):
 
 # ---------------------------------------------------------------- Part 3: fine-tuning
 
-FT_KEYS = ['val_loss_before', 'val_loss_after', 'train_seconds', 'data_seconds', 'val_loss_logged_by_run']
+FT_KEYS = ['val_loss_before', 'val_loss_after', 'train_seconds', 'data_seconds', 'val_loss_logged_by_run',
+           'fresh_data_seconds']
 FT_HEADERS = ['val loss before', 'val loss after', 'fine-tune time (s)']
 
 
@@ -398,7 +402,7 @@ def ft_fields(ft):
     """Validation loss before / after and the one-off time, from experiments/runs/<ft>/summary.json."""
     p = RUNS / ft / 'summary.json'
     s = json.loads(p.read_text(encoding='utf-8')) if p.exists() else {}
-    return {k: s.get(k) for k in FT_KEYS}
+    return {k: s.get(k) for k in FT_KEYS if k != 'fresh_data_seconds' or k in s}  # Part 3 tables unchanged
 
 
 def select_finetune(rows):
@@ -411,6 +415,25 @@ def select_finetune(rows):
     d = rows[(epochs, lr)]['d_err_post']
     return {'epochs': int(epochs), 'lr': float(lr), 'beats_checkpoint': bool(d['counts'] and d['mean'] < 0),
             'd_err_post_mean': d['mean'], 'd_err_post_se': d['se']}
+
+
+def select_fresh(rows):
+    """Part 3b rule (fine-tuning on new data) on one task's FMPE seed-0 checkpoint. rows: {(epochs, lr):
+    {'err_post', 'd_err_post', 'd_pos'} (paired differences to the checkpoint)}. A setting passes if its
+    Err_post is lower than the checkpoint's by more than 2 standard errors and its median position error is
+    not higher by more than 2 standard errors. Of the passing settings the lowest Err_post wins (ties: the
+    lower lr). A task with a passing setting runs it on test on all four checkpoints; otherwise it stops at
+    validation (passes: false; epochs and lr then name the lowest-Err_post setting, for the record)."""
+    def ok(r):
+        return (r['d_err_post']['counts'] and r['d_err_post']['mean'] < 0
+                and not (r['d_pos']['counts'] and r['d_pos']['mean'] > 0))
+    passing = {k: r for k, r in rows.items() if ok(r)}
+    pool = passing or rows
+    epochs, lr = min(pool, key=lambda k: (pool[k]['err_post'], k[1], k[0]))
+    r = rows[(epochs, lr)]
+    return {'epochs': int(epochs), 'lr': float(lr), 'passes': bool(passing),
+            'd_err_post_mean': r['d_err_post']['mean'], 'd_err_post_se': r['d_err_post']['se'],
+            'd_pos_mean': r['d_pos']['mean'], 'd_pos_se': r['d_pos']['se']}
 
 
 def diff_fields(c):
@@ -477,25 +500,93 @@ def part3_grid(solver):
     write('part3-grid', blocks, records)
 
 
-def part3_test(solver):
-    selection = json.loads(SELECTION3.read_text(encoding='utf-8'))
+def part3b_val(solver):
+    blocks = [f'## Part 3b, validation: fine-tuning on new data, FMPE seed-0 checkpoints, {solver}, evaluation seed 0',
+              'Post hoc, after Part 3. As the Part 3 grid, except that each fine-tuning epoch trains on a new '
+              'training set of the run\'s size (data seed 100 + epoch); the lr-0 fill, the validation loss and '
+              'the normalisation stay the run\'s own. "own data" is the Part 3 grid run with the same schedule '
+              '(the control). Differences are fine-tuned − checkpoint (the Part 1 validation result), per pose, '
+              'mean ± standard error; the last two columns compare new data with own data. Fine-tune time '
+              'includes drawing the new data.']
+    records, selection, missing = [], {}, []
+    for task in TASKS:
+        run = checkpoints('fmpe', task)[0]
+        base = load(result_stem(run, solver, 'scale1.0', 'val'))
+        if base is None:
+            missing.append(run)
+            continue
+        mb = flat(base[0])
+        table = [['checkpoint', '–', '–', '–'] + [mb[k] for k in METRIC_KEYS] + [None] * len(FT_HEADERS)
+                 + ['–', 'reference'] + ['–'] * 4 + ['–', '–']]
+        records.append({'split': 'val', 'run': run, 'task': task, 'seed': 0, 'epochs': 0, 'lr': None,
+                        'data': None, **mb})
+        rows = {}
+        for epochs, lr in FRESH_SETTINGS:
+            own = load(result_stem(finetune_name(run, epochs, lr), solver, 'scale1.0', 'val'))
+            for data, ft in (('own', finetune_name(run, epochs, lr)), ('new', finetune_name(run, epochs, lr, fresh=True))):
+                res = own if data == 'own' else load(result_stem(ft, solver, 'scale1.0', 'val'))
+                if res is None:
+                    missing.append(ft)
+                    continue
+                m = {**flat(res[0]), **ft_fields(ft)}
+                c = compare(base, res)
+                vs_own = compare(own, res) if (data == 'new' and own is not None) else None
+                if data == 'new':
+                    rows[(epochs, lr)] = {'err_post': m['err_post'], 'd_err_post': c['err_post'], 'd_pos': c['pos']}
+                table.append([ft, data, epochs, f'{lr:g}'] + [m[k] for k in METRIC_KEYS]
+                             + [m['val_loss_before'], m['val_loss_after'], m['train_seconds']] + diff_cells(c)
+                             + ([pm(vs_own['err_post']), pm(vs_own['pos'])] if vs_own else ['–', '–']))
+                records.append({'split': 'val', 'run': ft, 'task': task, 'seed': 0, 'epochs': epochs, 'lr': lr,
+                                'data': data, **m, **diff_fields(c),
+                                **({f'vs_own_{k}_{v}': vs_own[k][v] for k in ('err_post', 'pos') for v in ('mean', 'se')}
+                                   if vs_own else {})})
+        blocks.append(f'### {LABEL["fmpe"]}, {task}, seed 0')
+        blocks.append(md_table(['run', 'data', 'epochs', 'start lr'] + METRIC_HEADERS + FT_HEADERS + DIFF_HEADERS
+                               + ['Δ Err_post, new − own data', 'Δ median pos., new − own (mm)'], table))
+        if len(rows) == len(FRESH_SETTINGS):
+            selection[task] = select_fresh(rows)
+    if missing:
+        blocks.append('Missing (not run yet): ' + ', '.join(missing))
+    else:
+        SELECTION3B.write_text(json.dumps({'solver': solver, 'tasks': selection, 'rule': select_fresh.__doc__},
+                                          indent=2), encoding='utf-8')
+        blocks.append('**Rule (written before the runs)**, result written to ' + SELECTION3B.name + ':')
+        blocks.append(md_table(['task', 'epochs', 'start lr', 'Δ Err_post vs checkpoint', 'Δ median pos. (mm)',
+                                'passes → test'],
+                               [[t, s['epochs'], f"{s['lr']:g}", pm({'mean': s['d_err_post_mean'], 'se': s['d_err_post_se']}),
+                                 pm({'mean': s['d_pos_mean'], 'se': s['d_pos_se']}), s['passes']]
+                                for t, s in selection.items()]))
+    write('part3b-val', blocks, records)
+
+
+def part3_test(solver, stage='part3-test'):
+    """Part 3 (the grid's setting, own data) or Part 3b (the passing setting, new data) on test."""
+    fresh = stage == 'part3b-test'
+    path = SELECTION3B if fresh else SELECTION3
+    selection = json.loads(path.read_text(encoding='utf-8'))
     if selection['solver'] != solver:
-        raise SystemExit(f"the Part 3 selection was made at {selection['solver']}, not {solver}")
-    blocks = [f'## Part 3, test: fine-tuned vs checkpoint, {solver}, evaluation seed 0',
+        raise SystemExit(f"the Part 3{'b' if fresh else ''} selection was made at {selection['solver']}, not {solver}")
+    title = 'Part 3b, test: fine-tuned on new data vs checkpoint' if fresh else 'Part 3, test: fine-tuned vs checkpoint'
+    blocks = [f'## {title}, {solver}, evaluation seed 0',
               '"before" is the checkpoint\'s Part 1 test result: same solver, same machine, same poses and x(0) '
               'draws. Differences are after − before, per pose, mean ± standard error; criterion: tie if '
               '|Δ mean Err_post| < 5e-4. Sampling time per sample does not change; the extra cost is the one-off '
-              'fine-tuning time (lr-0 fill epoch included, data rebuild not).']
+              'fine-tuning time (lr-0 fill epoch included, data rebuild not'
+              + ('; drawing the new data included).' if fresh else ').')]
     records, missing = [], []
     for task in TASKS:
         sel = selection['tasks'][task]
         epochs, lr = sel['epochs'], sel['lr']
-        blocks.append(f'### {task}: {epochs} epoch(s), start lr {lr:g} (on validation it '
-                      f'{"beats" if sel["beats_checkpoint"] else "does not beat"} the checkpoint)')
+        if fresh and not sel['passes']:
+            blocks.append(f'### {task}: no setting passed on validation; not run on test')
+            continue
+        blocks.append(f'### {task}: {epochs} epoch(s), start lr {lr:g}' + (
+            ', new data every epoch (passed on validation)' if fresh else
+            f' (on validation it {"beats" if sel["beats_checkpoint"] else "does not beat"} the checkpoint)'))
         metric_rows, diff_rows, fmpe = [], [], {}
         for family in FAMILIES:
             for run in checkpoints(family, task):
-                ft = finetune_name(run, epochs, lr)
+                ft = finetune_name(run, epochs, lr, fresh=fresh)
                 before = load(result_stem(run, solver, 'scale1.0', 'test'))
                 after = load(result_stem(ft, solver, 'scale1.0', 'test'))
                 if before is None or after is None:
@@ -528,13 +619,13 @@ def part3_test(solver):
                                     'joint-limit viol.', 'coverage'], summary))
     if missing:
         blocks.append('Missing (not run yet): ' + ', '.join(missing))
-    write('part3-test', blocks, records)
+    write(stage, blocks, records)
 
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('stage', choices=['part1-val', 'part1-test', 'part2-val', 'part2-tail', 'part2-test',
-                                     'part3-grid', 'part3-test'])
+                                     'part3-grid', 'part3-test', 'part3b-val', 'part3b-test'])
     p.add_argument('--solver', default=None, help='Parts 2 and 3: default the Part 1 decision')
     args = p.parse_args(argv)
     if args.stage.startswith('part1'):
@@ -549,10 +640,13 @@ def main(argv=None):
         part2_test(solver)
     elif args.stage == 'part3-grid':
         part3_grid(solver)
+    elif args.stage == 'part3b-val':
+        part3b_val(solver)
     else:
-        if not SELECTION3.exists():
-            p.error(f'no Part 3 selection yet ({SELECTION3.name}); run the part3-grid analysis first')
-        part3_test(solver)
+        path, before = (SELECTION3, 'part3-grid') if args.stage == 'part3-test' else (SELECTION3B, 'part3b-val')
+        if not path.exists():
+            p.error(f'no selection yet ({path.name}); run the {before} analysis first')
+        part3_test(solver, args.stage)
 
 
 if __name__ == '__main__':

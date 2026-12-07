@@ -17,6 +17,10 @@ Stages, in this order; run experiments/analyze_fr3_task2.py after each one:
               1e-4 (experiments/finetune_fmpe.py), each scored on validation at the Part 1 solver
   part3-test  the setting chosen per task (metrics/analysis/fr3_task2_part3_selection.json) applied to all
               four checkpoints of that task, each scored on test; "before" is the Part 1 test result
+  part3b-val  (post hoc, after Part 3) fine-tuning on new data (finetune_fmpe.py --fresh-data), FMPE seed-0
+              checkpoints, each task: 20 epochs x start lr 1e-4 / 1e-5, each scored on validation
+  part3b-test the setting that passes on validation (metrics/analysis/fr3_task2_part3b_selection.json) on
+              all four checkpoints of its task, scored on test; tasks without a passing setting are skipped
 
 Checkpoints: FMPE alpha = 1 3M (300 epochs), seeds 0-2, and cFMPE 3M (300 epochs), seed 0, on fr3_6d and
 fr3_5d. Evaluation seed 0, --redraw-nonfinite, cFMPE at its nominal prior with --chunk 8192 (as Task 1).
@@ -66,6 +70,8 @@ RUNS = ROOT / 'experiments' / 'runs'
 DECISION = OUT / 'fr3_task2_part1_decision.json'
 SELECTION = OUT / 'fr3_task2_part2_selection.json'
 SELECTION3 = OUT / 'fr3_task2_part3_selection.json'
+FRESH_SETTINGS = ((20, 1e-4), (20, 1e-5))  # Part 3b: (epochs, start lr), each on new data every epoch
+SELECTION3B = OUT / 'fr3_task2_part3b_selection.json'
 
 
 def checkpoints(family, task):
@@ -136,8 +142,9 @@ def calibration_cmd(run, solver, setting, split):
             '--chunk', 8192, '--threads', 4]
 
 
-def finetune_cmd(run, epochs, lr):
-    return [PY, '-u', 'experiments/finetune_fmpe.py', run, '--epochs', epochs, '--lr', f'{lr:g}', '--device', 'cuda']
+def finetune_cmd(run, epochs, lr, fresh=False):
+    return ([PY, '-u', 'experiments/finetune_fmpe.py', run, '--epochs', epochs, '--lr', f'{lr:g}', '--device', 'cuda']
+            + (['--fresh-data'] if fresh else []))
 
 
 def tail_cmd(run, solver):
@@ -189,13 +196,25 @@ def jobs(stage, solver=None, selection=None):
                     out.append((finetune_cmd(run, epochs, lr), [(RUNS / ft / 'model.pt', None)]))
                     out.append((evaluate_cmd(ft, 'val', [solver]),
                                 [(RES / f'{result_stem(ft, solver, "scale1.0", "val")}.json', GT_VAL[task])]))
-    elif stage == 'part3-test':
+    elif stage == 'part3b-val':
         for task in TASKS:
-            epochs, lr = selection['tasks'][task]['epochs'], selection['tasks'][task]['lr']
+            run = checkpoints('fmpe', task)[0]
+            for epochs, lr in FRESH_SETTINGS:
+                ft = finetune_name(run, epochs, lr, fresh=True)
+                out.append((finetune_cmd(run, epochs, lr, fresh=True), [(RUNS / ft / 'model.pt', None)]))
+                out.append((evaluate_cmd(ft, 'val', [solver]),
+                            [(RES / f'{result_stem(ft, solver, "scale1.0", "val")}.json', GT_VAL[task])]))
+    elif stage in ('part3-test', 'part3b-test'):
+        fresh = stage == 'part3b-test'
+        for task in TASKS:
+            sel = selection['tasks'][task]
+            if fresh and not sel['passes']:
+                continue  # Part 3b: a task without a passing setting stops at validation
+            epochs, lr = sel['epochs'], sel['lr']
             for family in FAMILIES:
                 for run in checkpoints(family, task):
-                    ft = finetune_name(run, epochs, lr)
-                    out.append((finetune_cmd(run, epochs, lr), [(RUNS / ft / 'model.pt', None)]))
+                    ft = finetune_name(run, epochs, lr, fresh=fresh)
+                    out.append((finetune_cmd(run, epochs, lr, fresh=fresh), [(RUNS / ft / 'model.pt', None)]))
                     out.append((evaluate_cmd(ft, 'test', [solver]),
                                 [(RES / f'{result_stem(ft, solver, "scale1.0", "test")}.json', GT_TEST[task])]))
     else:
@@ -248,7 +267,7 @@ def check_outputs(outputs):
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('stage', choices=['part1-val', 'part1-test', 'part2-val', 'part2-tail', 'part2-test',
-                                     'part3-grid', 'part3-test'])
+                                     'part3-grid', 'part3-test', 'part3b-val', 'part3b-test'])
     p.add_argument('--solver', default=None,
                    help=f'Parts 2 and 3; default: the Part 1 decision ({DECISION.relative_to(ROOT)})')
     p.add_argument('--execute', action='store_true', help='run the jobs (default: print the plan only)')
@@ -263,8 +282,9 @@ def main(argv=None):
         if args.solver not in SOLVERS:
             p.error(f'--solver must be one of {SOLVERS}')
         solver = args.solver
-    if args.stage in ('part2-test', 'part3-test'):
-        path, before = (SELECTION, 'part2-val') if args.stage == 'part2-test' else (SELECTION3, 'part3-grid')
+    if args.stage in ('part2-test', 'part3-test', 'part3b-test'):
+        path, before = {'part2-test': (SELECTION, 'part2-val'), 'part3-test': (SELECTION3, 'part3-grid'),
+                        'part3b-test': (SELECTION3B, 'part3b-val')}[args.stage]
         if not path.exists():
             p.error(f'no selection yet ({path.relative_to(ROOT)}); run the {before} analysis first')
         selection = json.loads(path.read_text(encoding='utf-8'))
