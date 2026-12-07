@@ -1,0 +1,73 @@
+{
+  "benchmark": "fr3_6d",
+  "model": "fr3_6d_fmpe_e300_s0_ft20e_lr1e-05_t2_eulerx64_val",
+  "n_conditions": 200,
+  "n_samples": 1000,
+  "n_gt_min": 1000,
+  "err_post": {
+    "mean": 0.013153439495051473,
+    "mean_clamped": 0.013153439495051473,
+    "median": 0.005307519567763264,
+    "q1": 0.002970842894079631,
+    "q3": 0.01092967334835089,
+    "max": 0.22071732477894557,
+    "n_finite": 200
+  },
+  "err_post_biased": {
+    "mean": 0.0187663737935526,
+    "mean_clamped": 0.0187663737935526,
+    "median": 0.011025103033031891,
+    "q1": 0.008654495052064101,
+    "q3": 0.01653756600507353,
+    "max": 0.2261714165320169,
+    "n_finite": 200
+  },
+  "err_resim": {
+    "mean": 0.0008484793918002117,
+    "mean_clamped": 0.0008484793918002117,
+    "median": 0.0003064873471582923,
+    "q1": 0.00017572540584589796,
+    "q3": 0.000569906301379732,
+    "max": 0.01415563107605475,
+    "n_finite": 200
+  },
+  "resim_failed_fraction": 0.0,
+  "inference_seconds": 60.91252129999339,
+  "inference_ms_per_condition": 304.56260649996693,
+  "clamp": 10.0,
+  "evaluation_scope": "full",
+  "gt_options": {},
+  "split": "val",
+  "gt_sha256": "28a1c3cb09ac0a98cae41165ac7a991bba47eb861bd69ce3c205756b9dcefe3b",
+  "pos_err_mm": {
+    "median": 2.331436785614041,
+    "mean": 2.898765702184703,
+    "p95": 6.58726130049262
+  },
+  "rot_err_deg": {
+    "median": 0.5373575099299106,
+    "mean": 0.7122855772495059,
+    "p95": 1.7060485769909706
+  },
+  "success_rate": {
+    "1mm_1deg": 0.10672,
+    "10mm_5deg": 0.94633
+  },
+  "joint_limit_violation_fraction": 0.043975,
+  "coverage": {
+    "delta_rad": 0.1,
+    "median": 0.995,
+    "mean": 0.985595,
+    "p95": 1.0
+  },
+  "method": "euler",
+  "steps": 64,
+  "nfe": 64,
+  "n_params": 2997335,
+  "device": "cuda",
+  "evaluation_seed": 0,
+  "latent_scale": 1.0,
+  "truncate_radius": null,
+  "n_abs_gt_10rad": 0,
+  "n_redrawn_nonfinite": 0
+}

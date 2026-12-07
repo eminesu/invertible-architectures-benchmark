@@ -1,0 +1,101 @@
+{
+  "benchmark": "fr3_6d",
+  "model": "fr3_6d_cfmpe_e300_s0_t2_width1-1-1-1-1-1-1_midpointx32",
+  "n_conditions": 1000,
+  "n_samples": 1000,
+  "n_gt_min": 1000,
+  "err_post": {
+    "mean": 0.01799235173764489,
+    "mean_clamped": 0.01799235173764489,
+    "median": 0.008357459259091746,
+    "q1": 0.00456204029298142,
+    "q3": 0.01813750667783702,
+    "max": 0.5292151168076881,
+    "n_finite": 1000
+  },
+  "err_post_biased": {
+    "mean": 0.02360157681139173,
+    "mean_clamped": 0.02360157681139173,
+    "median": 0.0139664217085195,
+    "q1": 0.010191392512833339,
+    "q3": 0.023758310158428574,
+    "max": 0.5341546601157648,
+    "n_finite": 1000
+  },
+  "err_resim": {
+    "mean": 0.002323777395472079,
+    "mean_clamped": 0.002323777395472079,
+    "median": 0.0008411283313375551,
+    "q1": 0.0004731953004597355,
+    "q3": 0.0015780908914866257,
+    "max": 0.28710235868932604,
+    "n_finite": 1000
+  },
+  "resim_failed_fraction": 0.0,
+  "inference_seconds": 311.021026500006,
+  "inference_ms_per_condition": 311.021026500006,
+  "clamp": 10.0,
+  "evaluation_scope": "full",
+  "gt_options": {},
+  "gt_sha256": "711109df632d22444df9f80fbe87ac994d71687e44c6b6796eddaa4777c01063",
+  "pos_err_mm": {
+    "median": 3.5981365485779793,
+    "mean": 4.878807630478507,
+    "p95": 12.633995386304116
+  },
+  "rot_err_deg": {
+    "median": 0.7955327546322598,
+    "mean": 1.1670662476308349,
+    "p95": 3.0201169363363918
+  },
+  "success_rate": {
+    "1mm_1deg": 0.047195,
+    "10mm_5deg": 0.872754
+  },
+  "joint_limit_violation_fraction": 0.057591,
+  "coverage": {
+    "delta_rad": 0.1,
+    "median": 0.989,
+    "mean": 0.976235,
+    "p95": 1.0
+  },
+  "method": "midpoint",
+  "steps": 32,
+  "nfe": 64,
+  "n_params": 2988817,
+  "device": "cuda",
+  "split": "test",
+  "family": "CFMPE",
+  "prior_range": [
+    0.5,
+    1.0
+  ],
+  "nominal_fraction": 0.25,
+  "training": {
+    "seed": 0,
+    "n_train": 1000000,
+    "n_val": 20000,
+    "epochs": 300,
+    "batch_size": 1000,
+    "param_budget": 3000000,
+    "lr": 0.001,
+    "weight_decay": 1e-05,
+    "blocks": 6,
+    "alpha": 1.0,
+    "sigma_min": 0.0001
+  },
+  "evaluation_seed": 0,
+  "prior_params_evaluated": [
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0
+  ],
+  "latent_scale": 1.0,
+  "truncate_radius": null,
+  "n_redrawn_nonfinite": 0,
+  "n_abs_gt_10rad": 0
+}

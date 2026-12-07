@@ -1,0 +1,20 @@
+{
+  "solver": "euler:64",
+  "tasks": {
+    "fr3_6d": {
+      "epochs": 1,
+      "lr": 1e-05,
+      "beats_checkpoint": false,
+      "d_err_post_mean": -7.360133423466475e-05,
+      "d_err_post_se": 5.42185679473619e-05
+    },
+    "fr3_5d": {
+      "epochs": 1,
+      "lr": 1e-05,
+      "beats_checkpoint": false,
+      "d_err_post_mean": -2.484269381725912e-06,
+      "d_err_post_se": 1.0525507920696474e-05
+    }
+  },
+  "rule": "Part 3 rule on one task's FMPE seed-0 checkpoint. rows: {(epochs, lr): {'err_post', 'd_err_post'\n(paired difference to the checkpoint)}}. The grid setting with the lowest validation Err_post is chosen\n(ties: fewer epochs, then the lower lr) and run on test for all four checkpoints of the task, whether or\nnot it beats the checkpoint. beats_checkpoint: its Err_post is lower than the checkpoint's by more than\n2 standard errors (paired)."
+}
