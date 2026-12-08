@@ -1,0 +1,77 @@
+{
+  "benchmark": "fr3_5d",
+  "model": "fr3_5d_fmpe_e300_s1_d0_t2_eulerx64_clamp",
+  "n_conditions": 1000,
+  "n_samples": 1000,
+  "n_gt_min": 1000,
+  "err_post": {
+    "mean": 0.0016538438003302288,
+    "mean_clamped": 0.0016538438003302288,
+    "median": 0.0007342751486842658,
+    "q1": 0.00020749542282802458,
+    "q3": 0.0016649150025081286,
+    "max": 0.06533556038570348,
+    "n_finite": 1000
+  },
+  "err_post_biased": {
+    "mean": 0.007483387072625174,
+    "mean_clamped": 0.007483387072625174,
+    "median": 0.006581451514368564,
+    "q1": 0.006037239266994586,
+    "q3": 0.007505160996331146,
+    "max": 0.07106001141764223,
+    "n_finite": 1000
+  },
+  "err_resim": {
+    "mean": 0.0002480313168651236,
+    "mean_clamped": 0.0002480313168651236,
+    "median": 0.0001104127852744485,
+    "q1": 6.330546908154374e-05,
+    "q3": 0.0002575034023178019,
+    "max": 0.007814251093393452,
+    "n_finite": 1000
+  },
+  "resim_failed_fraction": 0.0,
+  "inference_seconds": 297.08571199994185,
+  "inference_ms_per_condition": 2.9799994081258774e-05,
+  "clamp": 10.0,
+  "evaluation_scope": "full",
+  "gt_options": {},
+  "gt_sha256": "bf60146d296ef6541c2f33224b26f9c6bcebe5604c4e62ef4b207fa99b80ecc8",
+  "pos_err_mm": {
+    "median": 1.9056908577515212,
+    "mean": 2.7058027138473446,
+    "p95": 5.839173910717318
+  },
+  "axis_err_deg": {
+    "median": 0.2771530953254861,
+    "mean": 0.3916588598183404,
+    "p95": 0.8895297386815941
+  },
+  "success_rate": {
+    "1mm_1deg": 0.180756,
+    "10mm_5deg": 0.980788
+  },
+  "joint_limit_violation_fraction": 0.0,
+  "coverage": {
+    "delta_rad": 0.5,
+    "median": 0.986,
+    "mean": 0.977584,
+    "p95": 1.0
+  },
+  "method": "euler",
+  "steps": 64,
+  "nfe": 64,
+  "n_params": 2995847,
+  "device": "cuda",
+  "split": "test",
+  "evaluation_seed": 0,
+  "n_redrawn_nonfinite": 0,
+  "sampling_seconds": 296.98748809998506,
+  "run": "fr3_5d_fmpe_e300_s1_d0",
+  "refinement": {
+    "kind": "clamp"
+  },
+  "refine_seconds": 0.09822389995679259,
+  "n_abs_gt_10rad": 0
+}

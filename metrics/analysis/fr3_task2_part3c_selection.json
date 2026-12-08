@@ -1,0 +1,48 @@
+{
+  "solver": "euler:64",
+  "tasks": {
+    "fr3_6d": {
+      "steps": 10,
+      "damping": 0.1,
+      "success_1mm_1deg": 0.968085,
+      "reference": {
+        "steps": 10,
+        "damping": 0.1,
+        "success_1mm_1deg": 0.968085
+      },
+      "d_success_vs_reference": {
+        "mean": 0.0,
+        "se": 0.0,
+        "counts": false
+      },
+      "tied": [
+        [
+          10,
+          0.1
+        ]
+      ]
+    },
+    "fr3_5d": {
+      "steps": 10,
+      "damping": 0.1,
+      "success_1mm_1deg": 0.97877,
+      "reference": {
+        "steps": 10,
+        "damping": 0.1,
+        "success_1mm_1deg": 0.97877
+      },
+      "d_success_vs_reference": {
+        "mean": 0.0,
+        "se": 0.0,
+        "counts": false
+      },
+      "tied": [
+        [
+          10,
+          0.1
+        ]
+      ]
+    }
+  },
+  "rule": "Part 3c rule on one task's FMPE seed-0 checkpoint (validation). rows: {(steps, damping): {'success':\nsuccess at 1 mm / 1 degree, 'per_pose': its per-pose fractions}}. The setting with the highest success is\nthe reference. Every setting whose success is lower than the reference's by at most 2 standard errors\n(paired per pose) ties with it. Of the tied settings the fewest steps win, then the smaller damping. The\nchosen setting, and clamp, run on test on all eight checkpoints of the task (4 from Task 1, 4 from Part\n3b)."
+}

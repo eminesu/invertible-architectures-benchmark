@@ -145,6 +145,38 @@ run.
 - **Time.** About 26 s per epoch: 20 s of training and about 6 s to draw the data. One fine-tune takes
   about 9 minutes.
 
+### Part 3c: refinement of the samples (added on 2026-12-07, after Part 3b)
+
+This part is post hoc too. It was decided after the Part 3 and 3b results, following a literature search:
+learned IK samplers such as IKFlow and CppFlow polish their samples with a few Levenberg–Marquardt steps.
+It is the criterion's original wording ("a few steps of numerical IK"), which Part 3 had replaced by
+fine-tuning. The models are not changed. The rule was written here before any Part 3c run.
+
+- **Models.** The 8 Task 1 checkpoints and their 8 Part 3b fine-tunes (20 epochs, start lr 10⁻⁴, new data).
+- **Samples.** Drawn once per model, as in Part 1 and Part 3b: Euler × 64, evaluation seed 0, the same
+  warm-up calls and redraws of non-finite samples. So the unrefined samples are those of the Part 1 and
+  Part 3b results; the script records how far its raw scores are from them. Every variant below is scored
+  on the same samples, so every difference is paired per pose.
+- **Variants.**
+  - raw: the samples as drawn;
+  - clamp: every joint clamped into its URDF limits;
+  - DLS-k: k damped least squares steps, dq = J_wᵀ (J_w J_wᵀ + λ² I)⁻¹ e_w, from the clamped samples,
+    clamping after every step.
+
+  On `fr3_6d` DLS moves all 7 joints. The error is [position; rotation vector of R* Rᵀ], with the
+  geometric Jacobian at the flange. On `fr3_5d` it moves joints 1–6 only (`pa_jacobian`). The error is
+  [position; axis error in the tangent chart at the target axis]. Joint 7, the free roll, is only clamped,
+  which does not move the pose. The position rows are weighted so that 1 mm counts as much as 1°, the two
+  parts of the success threshold; λ is in the same units. Computed in float64 on the GPU.
+- **Grid.** FMPE seed 0, each task, validation: k ∈ {1, 2, 3, 5, 10} × λ ∈ {10⁻³, 10⁻², 10⁻¹}.
+- **Rule.** For each task, the DLS setting with the highest validation success at 1 mm / 1° is the
+  reference. Every setting whose success is lower than the reference's by at most 2 standard errors (paired
+  per pose) ties with it. Of the tied settings, the fewest steps win, then the smaller λ. The chosen
+  setting, and clamp, run on test on all 8 checkpoints of the task (4 from Task 1, 4 from Part 3b). Both are
+  reported against raw: Err_post, Err_resim, pose errors, success at both thresholds, joint-limit
+  violation, coverage and time. No rule decides whether clamp or DLS is adopted.
+- **Time.** The refinement's compute time is added to the sampling time, per 10⁶ samples.
+
 ## How to run
 
 Each stage prints its plan unless `--execute` is given. Finished jobs are skipped, so a stage can be
@@ -168,6 +200,10 @@ restarted. Each stage is followed by its analysis, which writes `metrics/analysi
 .venv\Scripts\python.exe experiments\analyze_fr3_task2.py part3b-val     # writes fr3_task2_part3b_selection.json
 .venv\Scripts\python.exe experiments\run_fr3_task2.py part3b-test --execute   # only tasks with a passing setting
 .venv\Scripts\python.exe experiments\analyze_fr3_task2.py part3b-test
+.venv\Scripts\python.exe experiments\run_fr3_task2.py part3c-val --execute
+.venv\Scripts\python.exe experiments\analyze_fr3_task2.py part3c-val      # writes fr3_task2_part3c_selection.json
+.venv\Scripts\python.exe experiments\run_fr3_task2.py part3c-test --execute
+.venv\Scripts\python.exe experiments\analyze_fr3_task2.py part3c-test
 ```
 
 All result names carry `_t2`, for example `fr3_6d_fr3_6d_fmpe_e300_s0_t2_midpointx32_ls0.5_val.json`, so
@@ -530,6 +566,112 @@ here. It depends on which metric the benchmark puts first. The finding that does
 training setup (10⁶ fixed samples, 300 epochs) holds these models back, and drawing new data during
 training is cheap.
 
+### Part 3c (post hoc): refinement of the samples
+
+**Validation (FMPE seed 0, Euler × 64), run on 2026-12-07.** Full table:
+`metrics/analysis/fr3_task2_part3c-val.{md,csv}`; selection in `fr3_task2_part3c_selection.json`.
+
+The raw samples are those of the Part 1 validation results: every per-pose Err_post and median position
+error is identical (difference 0). Differences are variant − raw, paired, mean ± standard error.
+
+| task | variant | Err_post | Δ Err_post | median pos. (mm) | pos. p95 (mm) | success 1 mm/1° | success 10 mm/5° | joint-limit viol. | coverage | s per 10⁶ |
+|---|---|---|---|---|---|---|---|---|---|---|
+| fr3_6d | raw | 0.01316 | – | 2.33 | 6.60 | 0.105 | 0.946 | 0.043 | 0.9855 | – |
+| fr3_6d | clamp | 0.01316 | +4.7 × 10⁻⁶ ± 1.7 × 10⁻⁶ | 2.35 | 7.34 | 0.106 | 0.969 | 0 | 0.9856 | 0.4 |
+| fr3_6d | DLS 1 step, λ 10⁻¹ | 0.01220 | −9.6 × 10⁻⁴ ± 0.9 × 10⁻⁴ | 0.013 | 0.38 | 0.955 | 0.981 | 0 | 0.9870 | 2.5 |
+| fr3_6d | DLS 10 steps, λ 10⁻³ | 0.01037 | −2.79 × 10⁻³ ± 0.45 × 10⁻³ | < 10⁻⁶ | 0.0003 | 0.965 | 0.983 | 0 | 0.9893 | 16.0 |
+| fr3_6d | DLS 10 steps, λ 10⁻¹ (chosen) | 0.01173 | −1.43 × 10⁻³ ± 0.15 × 10⁻³ | < 10⁻⁶ | 0.056 | 0.968 | 0.985 | 0 | 0.9878 | 15.5 |
+| fr3_5d | raw | 0.001753 | – | 1.84 | 5.18 | 0.192 | 0.964 | 0.032 | 0.9765 | – |
+| fr3_5d | clamp | 0.001753 | +5 × 10⁻⁸ ± 14 × 10⁻⁸ | 1.85 | 5.55 | 0.192 | 0.983 | 0 | 0.9765 | 0.5 |
+| fr3_5d | DLS 1 step, λ 10⁻¹ | 0.001733 | −2.0 × 10⁻⁵ ± 0.3 × 10⁻⁵ | 0.006 | 0.15 | 0.971 | 0.988 | 0 | 0.9765 | 2.9 |
+| fr3_5d | DLS 10 steps, λ 10⁻³ | 0.001598 | −1.55 × 10⁻⁴ ± 0.40 × 10⁻⁴ | < 10⁻⁶ | < 10⁻⁶ | 0.977 | 0.990 | 0 | 0.9767 | 15.9 |
+| fr3_5d | DLS 10 steps, λ 10⁻¹ (chosen) | 0.001712 | −4.2 × 10⁻⁵ ± 0.7 × 10⁻⁵ | < 10⁻⁶ | 0.018 | 0.979 | 0.991 | 0 | 0.9765 | 15.2 |
+
+- **Clamp** removes every joint-limit violation and raises success at 10 mm / 5° by 2.2 points (`fr3_6d`)
+  and 1.9 points (`fr3_5d`): a violating sample used to count as a failure. Success at 1 mm / 1° hardly
+  moves. Clamping moves the pose of the clamped samples, so their position error grows: the p95 rises by
+  0.4–0.7 mm and Err_resim almost doubles. Err_post and coverage do not change in any way that matters
+  (6d: +4.7 × 10⁻⁶, 2.8 standard errors, 0.04 %).
+- **DLS** puts almost every sample on its target. After one step at λ = 10⁻¹, success at 1 mm / 1°
+  rises from 0.105 to 0.955 (`fr3_6d`) and from 0.192 to 0.971 (`fr3_5d`); after ten steps the median
+  pose error is below 10⁻⁶ mm. Err_post falls on all 15 settings, beyond 2 standard errors, and coverage
+  rises slightly on `fr3_6d`. The smaller λ, the larger the Err_post gain (6d: −21 % at λ = 10⁻³, −11 %
+  at 10⁻¹). But a small λ also sends a few samples far from their target (Err_resim, a mean, rises up to
+  4.7 times at λ = 10⁻³ and 2 times at 10⁻²), which costs success. At λ = 10⁻¹ Err_resim stays within
+  10 % (`fr3_6d`) and 21 % (`fr3_5d`) of raw, and after ten steps it is 8 % and 12 % below raw.
+- **What is left.** About 3 % of the samples (2 % on `fr3_5d`) still miss 1 mm / 1° after ten steps;
+  about half of these are within 10 mm / 5°.
+- **Time.** About 1.5 s per step per 10⁶ samples, against about 300 s for drawing them.
+
+**Selection (rule written before the runs): 10 steps, λ = 10⁻¹, for both tasks.** It has the highest
+success at 1 mm / 1° on both tasks, and no other setting ties with it within 2 standard errors. By the rule,
+it runs on test, with clamp, on all 16 checkpoints.
+
+**Test (clamp, and DLS 10 steps at λ = 10⁻¹; all 16 checkpoints, Euler × 64), run on 2026-12-07/08.** Full
+tables: `metrics/analysis/fr3_task2_part3c-test.{md,csv}`. Each model's raw samples are those of its Part 1
+(Task 1 checkpoints) or Part 3b (fine-tunes) test result: on all 16, every per-pose Err_post and median
+position error is identical (difference 0).
+
+Variant − raw, paired per pose. Ranges are over the 8 checkpoints of each task (4 Task 1, 4 Part 3b). Every
+difference is beyond 2 standard errors unless the cell says otherwise.
+
+| task | variant | Δ success 1 mm/1° (points) | Δ success 10 mm/5° (points) | Δ Err_post | Δ Err_resim | joint-limit viol. | Δ coverage | s per 10⁶ |
+|---|---|---|---|---|---|---|---|---|
+| fr3_6d | clamp | +0.01 to +0.04 | +2.1 to +2.7 | +1.1 to +1.3 × 10⁻⁵ (+0.1 %) | +38 to +61 % | 0.048–0.062 → 0 | +0.0001 to +0.0002 | 0.1 |
+| fr3_6d | DLS | +85.6 to +87.9 | FMPE +4.3 to +4.6; cFMPE +8.5, +8.9 | −1.4 to −2.3 × 10⁻³ (−11 to −13 %) | FMPE −32 to −36 % (within 2 SE); cFMPE −38, −43 % | 0.048–0.062 → 0 | FMPE +0.003; cFMPE +0.009 | 15 |
+| fr3_5d | clamp | +0.05 to +0.09 | +1.8 to +2.1 | +2 to +6 × 10⁻⁷ (+0.02 %; within 2 SE on one) | +50 to +99 % | 0.033–0.042 → 0 | +0.00002 to +0.00004 | 0.1 |
+| fr3_5d | DLS | +78.8 to +80.9 | FMPE +2.9 to +3.2; cFMPE +4.4, +4.8 | −5.3 to −8.1 × 10⁻⁵ (−3.1 to −3.9 %) | −19 to +28 %: within 2 SE on five, higher on two, lower on one | 0.033–0.042 → 0 | +0.0002 to +0.0003 | 14 |
+
+FMPE, mean ± standard deviation over the three seeds (cFMPE, one seed, in the full tables):
+
+| task | checkpoint | variant | Err_post | success 1 mm/1° | success 10 mm/5° |
+|---|---|---|---|---|---|
+| fr3_6d | Task 1 | raw | 0.01304 ± 0.00014 | 0.0993 ± 0.0004 | 0.9405 ± 0.0001 |
+| fr3_6d | Task 1 | clamp | 0.01306 ± 0.00014 | 0.0996 ± 0.0004 | 0.9656 ± 0.0004 |
+| fr3_6d | Task 1 | DLS | 0.01155 ± 0.00014 | 0.9640 ± 0.0005 | 0.9839 ± 0.0003 |
+| fr3_6d | Part 3b | raw | 0.01217 ± 0.00011 | 0.1027 ± 0.0012 | 0.9356 ± 0.0004 |
+| fr3_6d | Part 3b | clamp | 0.01218 ± 0.00011 | 0.1031 ± 0.0012 | 0.9626 ± 0.0005 |
+| fr3_6d | Part 3b | DLS | 0.01071 ± 0.00008 | 0.9604 ± 0.0005 | 0.9816 ± 0.0002 |
+| fr3_5d | Task 1 | raw | 0.001677 ± 0.000035 | 0.1797 ± 0.0021 | 0.9607 ± 0.0010 |
+| fr3_5d | Task 1 | clamp | 0.001678 ± 0.000035 | 0.1805 ± 0.0022 | 0.9802 ± 0.0007 |
+| fr3_5d | Task 1 | DLS | 0.001623 ± 0.000035 | 0.9768 ± 0.0004 | 0.9901 ± 0.0001 |
+| fr3_5d | Part 3b | raw | 0.001576 ± 0.000021 | 0.1859 ± 0.0014 | 0.9576 ± 0.0010 |
+| fr3_5d | Part 3b | clamp | 0.001576 ± 0.000021 | 0.1868 ± 0.0013 | 0.9785 ± 0.0007 |
+| fr3_5d | Part 3b | DLS | 0.001521 ± 0.000021 | 0.9748 ± 0.0004 | 0.9888 ± 0.0001 |
+
+- **Clamp** behaves as on validation, on all 16. It removes every joint-limit violation and raises success at
+  10 mm / 5° by 1.8–2.7 points. Success at 1 mm / 1° hardly moves. Err_post rises by about 10⁻⁵ on `fr3_6d`
+  (0.1 %, beyond 2 standard errors, but about 40 times below the criterion's tie threshold) and by less than 10⁻⁶
+  on `fr3_5d` (0.02 %). Err_resim rises by 38–99 %: clamping moves the pose of the clamped samples.
+- **DLS** improves every success measure and Err_post on all 16. Success at 1 mm / 1° goes from 0.08–0.10 to
+  0.95–0.96 (`fr3_6d`) and from 0.16–0.19 to 0.97–0.98 (`fr3_5d`). Success at 10 mm / 5° goes to
+  0.975–0.984 and 0.986–0.990. Err_post falls by 11–13 % on `fr3_6d` (beyond the 5 × 10⁻⁴ tie threshold on
+  all eight) and by 3–4 % on `fr3_5d` (beyond 2 standard errors, a tie under the threshold). Coverage rises
+  slightly. Err_resim, a mean that a few far-off samples dominate, falls on `fr3_6d` and is mixed on `fr3_5d`.
+  cFMPE gains the most, as it starts from the widest tail.
+- **What is left.** After DLS, 3.5–4.9 % of the samples (`fr3_6d`) and 2.3–2.9 % (`fr3_5d`) still miss
+  1 mm / 1°; 1.6–2.5 % and 1.0–1.4 % miss 10 mm / 5°.
+- **Time.** DLS adds 14–15 s per 10⁶ samples to the 297–314 s of drawing them (about 5 %). Clamp adds 0.1 s.
+- **Part 3b against Task 1, under each variant** (fine-tune − its checkpoint, paired per pose):
+  - Part 3b's loss at 10 mm / 5° shrinks but stays, beyond 2 standard errors on all eight: `fr3_6d` FMPE
+    −0.47 to −0.54 points raw, −0.29 to −0.33 after clamp, −0.21 to −0.24 after DLS (cFMPE −0.83, −0.60,
+    −0.44); `fr3_5d` FMPE −0.30 to −0.32, −0.16 to −0.17, −0.11 to −0.13 (cFMPE −0.55, −0.29, −0.19).
+  - Its gain at 1 mm / 1° (+0.2 to +0.7 points raw and after clamp) turns into a loss after DLS: −0.33 to
+    −0.39 points on `fr3_6d` FMPE (cFMPE −0.70) and −0.20 to −0.22 on `fr3_5d` FMPE (cFMPE −0.35), beyond
+    2 standard errors on all eight. Once DLS has fixed the typical sample, what is left is the tail, and
+    Part 3b's tail is wider.
+  - Its gain on Err_post does not change (`fr3_6d` −0.7 to −1.5 × 10⁻³, `fr3_5d` −0.9 to −1.9 × 10⁻⁴,
+    under every variant).
+
+**Conclusion for Part 3c.** Both refinements are better than the raw samples. Clamp is free and removes
+the joint-limit violations; it gains 2–3 points at 10 mm / 5° and costs a slightly worse pose on the
+clamped samples. DLS is the larger step: 10 steps put 95–98 % of the samples within 1 mm / 1°, where the
+raw samples reach 8–19 %, and lower Err_post on all 16 checkpoints, for about 5 % more time. Neither
+changes the models. A sampler with DLS is a model plus a numerical IK solver, and its metrics score the
+pair, so results with and without refinement should not be compared with each other. After refinement,
+the Task 1 checkpoints lead the Part 3b fine-tunes on both success rates; Part 3b keeps its lead on
+Err_post.
+
 ## Summary
 
 | criterion | question | result | benchmark setting |
@@ -538,8 +680,11 @@ training is cheap.
 | 2 | Gaussian tails | tails cause no divergence in normal runs; truncation changes nothing that matters; shrinking x(0) trades the posterior for per-sample accuracy | scale 1.0, no truncation |
 | 3 | a few more optimisation steps, own data | no gain on Err_post, slightly worse pose | Task 1 checkpoints |
 | 3b (post hoc) | the same, on new data | Err_post 5–8 % lower on all 8 test checkpoints, typical sample closer; wider tail (Err_resim, success at 10 mm / 5°, joint limits) | open: a decision for the benchmark |
+| 3c (post hoc) | refine the samples: clamp to the joint limits; 10 DLS steps | clamp: no joint-limit violations, success at 10 mm / 5° +1.8–2.7 points, Err_post unchanged; DLS: success at 1 mm / 1° from 0.08–0.19 to 0.95–0.98, Err_post 11–13 % (`fr3_6d`) and 3–4 % (`fr3_5d`) lower on all 16, about 5 % more time | open: post-processing, reported apart from the raw samples |
 
 Criteria 1–3 do not change the benchmark's setting. Part 3b is the only change in Task 2 that improves
-the models on the primary metric. It shows that the 3M models are limited by their fixed training set.
-Whether to adopt the fine-tuned checkpoints, or to train with new data from the start, is left to the
+the models themselves on the primary metric. It shows that the 3M models are limited by their fixed
+training set. Part 3c leaves the models unchanged and refines their samples: ten DLS steps put almost every
+sample on its target and lower Err_post on all 16 checkpoints. Whether to adopt the fine-tuned checkpoints,
+to train with new data from the start, or to report refined samples next to the raw ones is left to the
 benchmark owners.

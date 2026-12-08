@@ -1,0 +1,77 @@
+{
+  "benchmark": "fr3_6d",
+  "model": "fr3_6d_fmpe_e300_s2_d0_ft20e_lr0.0001_fresh_t2_eulerx64_clamp",
+  "n_conditions": 1000,
+  "n_samples": 1000,
+  "n_gt_min": 1000,
+  "err_post": {
+    "mean": 0.012161800843315076,
+    "mean_clamped": 0.012161800843315076,
+    "median": 0.00450923734091227,
+    "q1": 0.0021128227897627416,
+    "q3": 0.01118791364206631,
+    "max": 0.3408582758882234,
+    "n_finite": 1000
+  },
+  "err_post_biased": {
+    "mean": 0.017772939677631598,
+    "mean_clamped": 0.017772939677631598,
+    "median": 0.01019464720852982,
+    "q1": 0.007753626719005896,
+    "q3": 0.016544742092269277,
+    "max": 0.3460342671864895,
+    "n_finite": 1000
+  },
+  "err_resim": {
+    "mean": 0.002335212480710414,
+    "mean_clamped": 0.002335212480710414,
+    "median": 0.0007650125522646374,
+    "q1": 0.00037306633248120177,
+    "q3": 0.0018962225181476157,
+    "max": 0.2299924449805216,
+    "n_finite": 1000
+  },
+  "resim_failed_fraction": 0.0,
+  "inference_seconds": 297.7225114000612,
+  "inference_ms_per_condition": 2.3600005079060793e-05,
+  "clamp": 10.0,
+  "evaluation_scope": "full",
+  "gt_options": {},
+  "gt_sha256": "711109df632d22444df9f80fbe87ac994d71687e44c6b6796eddaa4777c01063",
+  "pos_err_mm": {
+    "median": 2.4245174202118633,
+    "mean": 3.603513768182465,
+    "p95": 7.754172661443876
+  },
+  "rot_err_deg": {
+    "median": 0.5698893297919121,
+    "mean": 0.9096037403151496,
+    "p95": 2.234231521390344
+  },
+  "success_rate": {
+    "1mm_1deg": 0.103882,
+    "10mm_5deg": 0.962099
+  },
+  "joint_limit_violation_fraction": 0.0,
+  "coverage": {
+    "delta_rad": 0.1,
+    "median": 0.996,
+    "mean": 0.987404,
+    "p95": 1.0
+  },
+  "method": "euler",
+  "steps": 64,
+  "nfe": 64,
+  "n_params": 2997335,
+  "device": "cuda",
+  "split": "test",
+  "evaluation_seed": 0,
+  "n_redrawn_nonfinite": 0,
+  "sampling_seconds": 297.63517220001086,
+  "run": "fr3_6d_fmpe_e300_s2_d0_ft20e_lr0.0001_fresh",
+  "refinement": {
+    "kind": "clamp"
+  },
+  "refine_seconds": 0.08733920005033724,
+  "n_abs_gt_10rad": 0
+}

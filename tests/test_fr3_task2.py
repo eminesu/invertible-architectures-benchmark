@@ -425,3 +425,197 @@ def test_part3b_analysis_end_to_end_on_synthetic_results(monkeypatch, tmp_path):
     md = (tmp_path / 'analysis' / 'fr3_task2_part3b-test.md').read_text(encoding='utf-8')
     assert 'Missing' not in md and 'fr3_5d: no setting passed' in md
     assert md.count('| before |') == md.count('| after |') == 4 + 1
+
+
+# ---------------------------------------------------------------- Part 3c: refinement of the samples
+
+from robot_ik import kinematics as KIN  # noqa: E402
+from robot_ik import refine as REF  # noqa: E402
+from robot_ik.metrics import joint_limit_violations, pose_errors  # noqa: E402
+
+
+def _solutions(task, n=300, seed=0):
+    rng = np.random.RandomState(seed)
+    lo, hi = KIN.joint_limits()
+    q = lo + 0.05 + (hi - lo - 0.1) * rng.rand(n, 7)  # inside the limits, off the boundary
+    p, R_ = KIN.fk(torch.as_tensor(q))
+    return q, KIN.encode(p, R_, task).numpy(), rng
+
+
+def test_so3_log_inverts_the_exponential_up_to_pi():
+    from scipy.spatial.transform import Rotation
+    rng = np.random.RandomState(1)
+    axis = rng.randn(400, 3)
+    axis /= np.linalg.norm(axis, axis=1, keepdims=True)
+    angle = np.concatenate([np.zeros(5), rng.uniform(0, np.pi, 390), np.full(5, np.pi - 1e-7)])
+    w = axis * angle[:, None]
+    R_ = torch.as_tensor(Rotation.from_rotvec(w).as_matrix())
+    back = Rotation.from_rotvec(REF.so3_log(R_).numpy()).as_matrix()
+    assert np.abs(back - R_.numpy()).max() < 1e-6
+    assert np.allclose(np.linalg.norm(REF.so3_log(R_).numpy(), axis=1), angle, atol=1e-6)
+
+
+def test_clamp_puts_every_joint_inside_and_leaves_inside_joints_alone():
+    lo, hi = KIN.joint_limits()
+    x = np.stack([lo - 0.3, hi + 0.3, (lo + hi) / 2])[None]
+    c = REF.clamp(x)
+    assert np.allclose(c[0, 0], lo) and np.allclose(c[0, 1], hi) and np.array_equal(c[0, 2], x[0, 2])
+    assert torch.allclose(REF.clamp(torch.as_tensor(x)), torch.as_tensor(c))
+
+
+@pytest.mark.parametrize('task', ['6d', '5d'])
+def test_dls_brings_perturbed_solutions_to_the_target(task):
+    q, y, rng = _solutions(task)
+    noisy = q + 0.02 * rng.randn(*q.shape)
+    if task == '5d':
+        noisy[:, 6] = q[:, 6]
+    out, seconds = REF.dls(task, noisy[:, None], y, [0, 1, 3, 5], 1e-2)
+    errors = {k: pose_errors(task, v, y) for k, v in out.items()}
+    assert np.median(errors[0][0]) > 5                                   # mm, before
+    assert np.median(errors[1][0]) < np.median(errors[0][0]) / 10        # one step already helps a lot
+    pos, ang = errors[5]
+    assert np.median(pos) < 1e-6 and np.median(ang) < 1e-6                 # mm and degrees, after 5 steps
+    assert np.quantile(pos, 0.99) < 0.05 and np.quantile(ang, 0.99) < 0.05
+    assert all(not joint_limit_violations(v).any() for v in out.values())
+    assert seconds[0] <= seconds[1] <= seconds[3] <= seconds[5]          # cumulative
+    if task == '5d':  # joint 7 is the free roll: never moved, only clamped
+        assert np.array_equal(out[5][:, 0, 6], REF.clamp(noisy)[:, 6])
+
+
+@pytest.mark.parametrize('task', ['6d', '5d'])
+def test_dls_does_not_move_exact_solutions(task):
+    q, y, _ = _solutions(task, n=100)
+    out, _ = REF.dls(task, q[:, None], y, [3], 1e-3)
+    assert np.abs(out[3][:, 0] - q).max() < 1e-9
+
+
+def test_dls_respects_the_limits_when_the_target_is_outside_them():
+    lo, hi = KIN.joint_limits()
+    q, y, _ = _solutions('6d', n=50)
+    q[:, 3] = hi[3] + 0.2                             # the solution itself violates joint 4's limit
+    p, R_ = KIN.fk(torch.as_tensor(q))
+    y = KIN.encode(p, R_, '6d').numpy()
+    out, _ = REF.dls('6d', q[:, None], y, [1, 10], 1e-2)
+    assert not joint_limit_violations(out[10]).any()
+
+
+def test_part3c_plans_and_names(monkeypatch, tmp_path):
+    import json
+    monkeypatch.setattr('experiments.run_fr3_task2.subprocess.run', lambda *a, **k: pytest.fail('must not run'))
+    monkeypatch.setattr(R, 'RES', tmp_path / 'results')
+    val = R.main(['part3c-val', '--solver', 'euler:64'])
+    assert len(val) == 2 and {c[3] for c in val} == {'fr3_6d_fmpe_e300_s0', 'fr3_5d_fmpe_e300_s0'}
+    for c in val:
+        assert c[2].endswith('refine_fr3_task2.py') and c[c.index('--split') + 1] == 'val'
+        assert c[c.index('--reference') + 1] == R.result_stem(c[3], 'euler:64', 'scale1.0', 'val')
+        assert c[c.index('--seed') + 1] == '0'
+    assert len(R.jobs('part3c-val', 'euler:64')[0][1]) == 2 + 5 * 3  # raw, clamp, 15 DLS settings
+    assert R.refine_stem('fr3_5d_cfmpe_e300_s0', 'euler:64', '_dls3_lam0.01', 'val') == \
+        'fr3_5d_fr3_5d_cfmpe_e300_s0_t2_width1-1-1-1-1-1-1_eulerx64_dls3_lam0.01_val'
+    assert R.refine_stem('fr3_6d_fmpe_e300_s0', 'euler:64', '_raw', 'test') == 'fr3_6d_fr3_6d_fmpe_e300_s0_t2_eulerx64_raw'
+    sel3b, sel3c = tmp_path / 'sel3b.json', tmp_path / 'sel3c.json'
+    monkeypatch.setattr(R, 'SELECTION3B', sel3b)
+    monkeypatch.setattr(R, 'SELECTION3C', sel3c)
+    sel3b.write_text(json.dumps({'solver': 'euler:64', 'tasks': {t: {'epochs': 20, 'lr': 1e-4, 'passes': True}
+                                                                 for t in R.TASKS}}))
+    sel3c.write_text(json.dumps({'solver': 'euler:64', 'tasks': {'fr3_6d': {'steps': 3, 'damping': 0.01},
+                                                                 'fr3_5d': {'steps': 2, 'damping': 0.001}}}))
+    test = R.main(['part3c-test', '--solver', 'euler:64'])
+    assert len(test) == 16 and sum(c[3].endswith('_fresh') for c in test) == 8
+    for c in test:
+        assert c[c.index('--steps') + 1] == ('3' if c[3].startswith('fr3_6d') else '2')
+        assert c[c.index('--reference') + 1] == R.result_stem(c[3], 'euler:64', 'scale1.0', 'test')
+
+
+def test_part3c_selection_rule():
+    rng = np.random.RandomState(0)
+    base = rng.uniform(0.1, 0.3, 200)
+
+    def row(shift):
+        return {'success': float((base + shift).mean()), 'per_pose': base + shift + 1e-4 * rng.randn(200)}
+    rows = {(k, lam): row(0.5 if k >= 3 else 0.2) for k in R.DLS_STEPS for lam in R.DLS_DAMPINGS}
+    rows[(10, 0.1)] = row(0.5 + 1e-6)                 # the highest, but within noise of the 3-step settings
+    sel = A.select_refinement(rows)
+    assert (sel['steps'], sel['damping']) == (3, 1e-3)
+    assert (sel['reference']['steps'], sel['reference']['damping']) == (10, 0.1)
+    rows[(10, 0.1)] = row(0.6)                        # clearly the highest: nothing ties with it
+    sel = A.select_refinement(rows)
+    assert (sel['steps'], sel['damping']) == (10, 0.1) and sel['tied'] == [[10, 0.1]]
+
+
+def fake_refined(folder, stem, success, err_post=0.013, n=20, raw_check=None):
+    import json
+    fake_result(folder, stem, err_post, n=n)
+    with np.load(folder / f'{stem}.npz') as z:
+        arrays = {k: z[k] for k in z.files}
+    rng = np.random.RandomState(1)
+    s1 = np.clip(success + 1e-3 * rng.randn(n), 0, 1)
+    np.savez(folder / f'{stem}.npz', **arrays, err_resim=np.full(n, 1e-3), success_1mm_1deg=s1,
+             success_10mm_5deg=np.full(n, 0.95), joint_limit_violation=np.full(n, 0.0), coverage=np.full(n, 0.98))
+    js = json.loads((folder / f'{stem}.json').read_text(encoding='utf-8'))
+    js['success_rate']['1mm_1deg'] = float(s1.mean())
+    js.update(refine_seconds=1.0, sampling_seconds=2.0, raw_check=raw_check)
+    (folder / f'{stem}.json').write_text(json.dumps(js), encoding='utf-8')
+
+
+def test_part3c_analysis_end_to_end_on_synthetic_results(monkeypatch, tmp_path):
+    import csv
+    import json
+    res = tmp_path / 'results'
+    for name, value in (('RES', res), ('OUT', tmp_path / 'analysis'),
+                        ('SELECTION3B', tmp_path / 'analysis' / 'sel3b.json'),
+                        ('SELECTION3C', tmp_path / 'analysis' / 'sel3c.json')):
+        monkeypatch.setattr(A, name, value)
+    (tmp_path / 'analysis').mkdir()
+    solver = 'euler:64'
+    check = {'found': True, 'reference': 'ref', 'max_abs_diff_err_post_per_pose': 0.0,
+             'max_abs_diff_pos_median_per_pose_mm': 0.0, 'diff_success_1mm_1deg': 0.0}
+    for task in R.TASKS:
+        run = R.checkpoints('fmpe', task)[0]
+        fake_refined(res, R.refine_stem(run, solver, '_raw', 'val'), 0.1, raw_check=check)
+        fake_refined(res, R.refine_stem(run, solver, '_clamp', 'val'), 0.11)
+        for lam in R.DLS_DAMPINGS:
+            for k in R.DLS_STEPS:
+                fake_refined(res, R.refine_stem(run, solver, R.refine_tag(k, lam), 'val'), 0.9 if k >= 2 else 0.5)
+    A.part3c_val(solver)
+    sel = json.loads(A.SELECTION3C.read_text(encoding='utf-8'))['tasks']
+    assert all((s['steps'], s['damping']) == (2, 1e-3) for s in sel.values())
+    md = (tmp_path / 'analysis' / 'fr3_task2_part3c-val.md').read_text(encoding='utf-8')
+    assert 'Missing' not in md and 'raw vs ref' in md
+    A.SELECTION3B.write_text(json.dumps({'solver': solver, 'tasks': {t: {'epochs': 20, 'lr': 1e-4, 'passes': True}
+                                                                    for t in R.TASKS}}))
+    for task in R.TASKS:
+        for run in [r for f in R.FAMILIES for r in R.checkpoints(f, task)]:
+            for r, s in ((run, 0.1), (F.finetune_name(run, 20, 1e-4, fresh=True), 0.12)):
+                fake_refined(res, R.refine_stem(r, solver, '_raw', 'test'), s, raw_check=check)
+                fake_refined(res, R.refine_stem(r, solver, '_clamp', 'test'), s + 0.01)
+                fake_refined(res, R.refine_stem(r, solver, '_dls2_lam0.001', 'test'), 0.9)
+    A.part3c_test(solver)
+    md = (tmp_path / 'analysis' / 'fr3_task2_part3c-test.md').read_text(encoding='utf-8')
+    model_lines = [ln for ln in md.splitlines() if ln.startswith(('| FMPE', '| cFMPE'))]
+    assert 'Missing' not in md and sum('| raw |' in ln for ln in model_lines) == 16
+    assert sum('| DLS |' in ln for ln in model_lines) == 2 * 16  # metric row and difference row
+    summary_lines = [ln for ln in md.splitlines() if ln.startswith(('| Task 1 |', '| Part 3b |'))]
+    assert len(summary_lines) == 2 * 2 * 3  # 3-seed FMPE summary: task x checkpoint x variant
+    rows = list(csv.DictReader(open(tmp_path / 'analysis' / 'fr3_task2_part3c-test.csv', encoding='utf-8')))
+    assert sum(r['variant'] == 'cross' for r in rows) == 8
+
+
+def test_parallel_err_post_gives_the_same_values_as_metrics_evaluate():
+    from concurrent.futures import ProcessPoolExecutor
+    from experiments import refine_fr3_task2 as RF
+    from metrics.evaluate import err_post
+    from metrics.mmd import mmd
+    rng = np.random.RandomState(3)
+    x = rng.randn(6, 200, 7)
+    gt = [rng.randn(150 + i, 7) + 0.1 for i in range(6)]
+    for i in range(6):
+        assert RF.mmd_both(x[i], gt[i]) == (mmd(x[i], gt[i]), mmd(x[i], gt[i], unbiased=False))
+    with ProcessPoolExecutor(2) as pool:
+        par = RF.ParallelErrPost(pool)
+        for unbiased in (True, False):
+            a, b = par(x, gt, unbiased=unbiased), err_post(x, gt, unbiased=unbiased)
+            assert np.array_equal(a[0], b[0]) and a[1] == b[1]
+        par.reset()
+        y = x + 1.0                                   # new samples after a reset: recomputed, not cached
+        assert np.array_equal(par(y, gt)[0], err_post(y, gt)[0])

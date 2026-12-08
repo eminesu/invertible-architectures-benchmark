@@ -9,6 +9,8 @@ docs/reports/2026-12-06_fr3-task2-sampling.md, fixed before any run).
     .venv/Scripts/python.exe experiments/analyze_fr3_task2.py part3-test
     .venv/Scripts/python.exe experiments/analyze_fr3_task2.py part3b-val    # writes the Part 3b selection
     .venv/Scripts/python.exe experiments/analyze_fr3_task2.py part3b-test
+    .venv/Scripts/python.exe experiments/analyze_fr3_task2.py part3c-val    # writes the Part 3c selection
+    .venv/Scripts/python.exe experiments/analyze_fr3_task2.py part3c-test
 
 Every comparison is paired: both results score the same poses from the same x(0) draws (evaluation seed
 0), and the per-pose differences give a mean and its standard error. A difference counts when it is more
@@ -29,9 +31,10 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from experiments.finetune_fmpe import finetune_name
-from experiments.run_fr3_task2 import (ALL, CFMPE_TAG, DECISION, FAMILIES, FRESH_SETTINGS, FT_EPOCHS, FT_LRS,
-                                       LATENTS, OUT, RES, RUNS, SEED0, SELECTION, SELECTION3, SELECTION3B, SOLVERS,
-                                       TAIL_RADIUS, TASKS, calibration_stem, checkpoints, family_of, result_stem,
+from experiments.run_fr3_task2 import (ALL, CFMPE_TAG, DECISION, DLS_DAMPINGS, DLS_STEPS, FAMILIES, FRESH_SETTINGS,
+                                       FT_EPOCHS, FT_LRS, LATENTS, OUT, RES, RUNS, SEED0, SELECTION, SELECTION3,
+                                       SELECTION3B, SELECTION3C, SOLVERS, TAIL_RADIUS, TASKS, calibration_stem,
+                                       checkpoints, family_of, fresh_runs, refine_stem, refine_tag, result_stem,
                                        tail_stem, task_of)
 
 CRITERION_TIE = 5e-4  # the criterion's oracle noise on Err_post
@@ -622,10 +625,217 @@ def part3_test(solver, stage='part3-test'):
     write(stage, blocks, records)
 
 
+# ---------------------------------------------------------------- Part 3c: refinement of the samples
+
+C_KEYS = ('err_post', 'resim', 'pos', 'ang', 'succ1', 'succ10', 'viol', 'cov')
+C_LOWER_IS_BETTER = {'err_post': True, 'resim': True, 'pos': True, 'ang': True, 'succ1': False, 'succ10': False,
+                     'viol': True, 'cov': False}
+C_HEADERS = ['Err_post', 'Err_resim', 'pos. median (mm)', 'pos. p95 (mm)', 'rot./axis median (°)',
+             'rot./axis p95 (°)', 'success 1 mm/1°', 'success 10 mm/5°', 'joint-limit viol.', 'coverage',
+             'refinement s per 10⁶', 'total s per 10⁶']
+C_METRICS = ['err_post', 'err_resim', 'pos_median_mm', 'pos_p95_mm', 'ang_median_deg', 'ang_p95_deg',
+             'success_1mm_1deg', 'success_10mm_5deg', 'joint_limit_violation', 'coverage_mean',
+             'refine_seconds_per_1e6', 'seconds_per_1e6']
+
+
+def flat3c(summary):
+    n = summary['n_conditions'] * summary['n_samples']
+    return {**flat(summary), 'refine_seconds_per_1e6': summary.get('refine_seconds', 0.0) / n * 1e6,
+            'sampling_seconds_per_1e6': summary.get('sampling_seconds', summary['inference_seconds']) / n * 1e6}
+
+
+def per_pose3c(arrays):
+    return {**per_pose(arrays), 'resim': arrays['err_resim'], 'succ1': arrays['success_1mm_1deg'],
+            'succ10': arrays['success_10mm_5deg'], 'viol': arrays['joint_limit_violation'],
+            'cov': arrays['coverage']}
+
+
+def compare3c(base, other):
+    """Paired per-pose differences other - base of the Part 3c metrics (same poses asserted)."""
+    pb, po = per_pose3c(base[1]), per_pose3c(other[1])
+    if pb['y_star'].shape != po['y_star'].shape or not np.allclose(pb['y_star'], po['y_star']):
+        raise ValueError('the two results do not score the same poses')
+    return {k: paired(pb[k], po[k]) for k in C_KEYS}
+
+
+def diff3c_fields(c, prefix='d'):
+    return {f'{prefix}_{k}_{v}': c[k][v] for k in C_KEYS for v in ('mean', 'se')}
+
+
+def cell3c(d, key):
+    return f"{pm(d)} ({verdict(d, C_LOWER_IS_BETTER[key])})"
+
+
+def select_refinement(rows):
+    """Part 3c rule on one task's FMPE seed-0 checkpoint (validation). rows: {(steps, damping): {'success':
+    success at 1 mm / 1 degree, 'per_pose': its per-pose fractions}}. The setting with the highest success is
+    the reference. Every setting whose success is lower than the reference's by at most 2 standard errors
+    (paired per pose) ties with it. Of the tied settings the fewest steps win, then the smaller damping. The
+    chosen setting, and clamp, run on test on all eight checkpoints of the task (4 from Task 1, 4 from Part
+    3b)."""
+    ref = max(rows, key=lambda k: (rows[k]['success'], -k[0], -k[1]))
+    tied = []
+    for key, r in rows.items():
+        d = paired(rows[ref]['per_pose'], r['per_pose'])  # setting - reference
+        if key == ref or -d['mean'] <= Z * d['se']:
+            tied.append(key)
+    steps, damping = min(tied)
+    d = paired(rows[ref]['per_pose'], rows[(steps, damping)]['per_pose'])
+    return {'steps': int(steps), 'damping': float(damping), 'success_1mm_1deg': rows[(steps, damping)]['success'],
+            'reference': {'steps': int(ref[0]), 'damping': float(ref[1]), 'success_1mm_1deg': rows[ref]['success']},
+            'd_success_vs_reference': d, 'tied': [[int(k), float(l)] for k, l in sorted(tied)]}
+
+
+def raw_check_line(run, summary):
+    c = summary.get('raw_check')
+    if not c or not c.get('found'):
+        return f'{run}: no reference result to check the raw samples against'
+    return (f"{run}: raw vs {c['reference']}: largest per-pose difference Err_post {c['max_abs_diff_err_post_per_pose']:.2g}, "
+            f"median position {c['max_abs_diff_pos_median_per_pose_mm']:.2g} mm; success 1 mm/1° "
+            f"{c['diff_success_1mm_1deg']:+.2g}")
+
+
+def variant_label(v):
+    return {'_raw': 'raw', '_clamp': 'clamp'}.get(v, 'DLS')
+
+
+def part3c_val(solver):
+    blocks = [f'## Part 3c, validation: refinement of the samples, FMPE seed 0, {solver}, evaluation seed 0',
+              'All variants score the same samples. Differences are variant − raw, per pose, mean ± standard '
+              'error (better/worse: beyond 2 standard errors). Times are per 10⁶ samples; "total" adds the '
+              'sampling time of this run.']
+    records, missing, selection = [], [], {}
+    for task in TASKS:
+        run = checkpoints('fmpe', task)[0]
+        raw = load(refine_stem(run, solver, refine_tag(raw=True), 'val'))
+        if raw is None:
+            missing.append(f'{run} (raw)')
+            continue
+        blocks.append(f'### {LABEL["fmpe"]}, {task}, seed 0')
+        blocks.append(raw_check_line(run, raw[0]))
+        table, rows = [], {}
+        variants = [(refine_tag(raw=True), None, None), (refine_tag(), None, None)] + \
+                   [(refine_tag(k, lam), k, lam) for lam in DLS_DAMPINGS for k in DLS_STEPS]
+        for v, k, lam in variants:
+            res = raw if v == '_raw' else load(refine_stem(run, solver, v, 'val'))
+            if res is None:
+                missing.append(f'{run}{v}')
+                continue
+            m = flat3c(res[0])
+            c = compare3c(raw, res)
+            table.append([variant_label(v), k, lam] + [m[key] for key in C_METRICS]
+                         + [cell3c(c['succ1'], 'succ1'), cell3c(c['err_post'], 'err_post'), cell3c(c['pos'], 'pos')])
+            records.append({'split': 'val', 'family': 'fmpe', 'task': task, 'seed': 0, 'run': run,
+                            'variant': variant_label(v), 'steps': k, 'damping': lam, **m, **diff3c_fields(c)})
+            if k is not None:
+                rows[(k, lam)] = {'success': m['success_1mm_1deg'], 'per_pose': res[1]['success_1mm_1deg']}
+        blocks.append(md_table(['variant', 'steps', 'λ'] + C_HEADERS
+                               + ['Δ success 1 mm/1°', 'Δ Err_post', 'Δ median pos. (mm)'], table))
+        if len(rows) == len(DLS_STEPS) * len(DLS_DAMPINGS):
+            selection[task] = select_refinement(rows)
+    if missing:
+        blocks.append('Missing (not run yet): ' + ', '.join(missing))
+    else:
+        SELECTION3C.write_text(json.dumps({'solver': solver, 'tasks': selection, 'rule': select_refinement.__doc__},
+                                          indent=2), encoding='utf-8')
+        blocks.append('**Rule (written before the runs)**, result written to ' + SELECTION3C.name + ':')
+        blocks.append(md_table(['task', 'highest success (steps, λ)', 'success', 'chosen (steps, λ)', 'success',
+                                'Δ vs highest', 'tied settings'],
+                               [[t, f"{s['reference']['steps']}, {s['reference']['damping']:g}",
+                                 s['reference']['success_1mm_1deg'], f"{s['steps']}, {s['damping']:g}",
+                                 s['success_1mm_1deg'], pm(s['d_success_vs_reference']), len(s['tied'])]
+                                for t, s in selection.items()]))
+    write('part3c-val', blocks, records)
+
+
+def part3c_test(solver):
+    selection = json.loads(SELECTION3C.read_text(encoding='utf-8'))
+    if selection['solver'] != solver:
+        raise SystemExit(f"the Part 3c selection was made at {selection['solver']}, not {solver}")
+    blocks = [f'## Part 3c, test: refinement of the samples, {solver}, evaluation seed 0',
+              'Each model\'s variants score the same samples; its raw samples are those of its Part 1 (Task 1 '
+              'checkpoints) or Part 3b (fine-tunes) test result. Differences are per pose, mean ± standard error '
+              '(better/worse: beyond 2 standard errors). Times are per 10⁶ samples.']
+    records, missing = [], []
+    for task in TASKS:
+        sel = selection['tasks'][task]
+        steps, damping = sel['steps'], sel['damping']
+        dls_v = refine_tag(steps, damping)
+        blocks.append(f'### {task}: DLS {steps} step(s), λ = {damping:g}, and clamp')
+        base_runs = [r for f in FAMILIES for r in checkpoints(f, task)]
+        fresh = dict(zip(base_runs, fresh_runs(task, SELECTION3B))) if SELECTION3B.exists() else {}
+        metric_rows, diff_rows, checks, loaded = [], [], [], {}
+        for run in base_runs + list(fresh.values()):
+            origin = 'Part 3b' if run in fresh.values() else 'Task 1'
+            res = {v: load(refine_stem(run, solver, v, 'test')) for v in ('_raw', '_clamp', dls_v)}
+            if any(r is None for r in res.values()):
+                missing.append(run)
+                continue
+            loaded[run] = res
+            checks.append(raw_check_line(run, res['_raw'][0]))
+            family = family_of(run)
+            for v, r in res.items():
+                m = flat3c(r[0])
+                metric_rows.append([LABEL[family], seed_of(run), origin, variant_label(v)] + [m[k] for k in C_METRICS])
+                rec = {'split': 'test', 'family': family, 'task': task, 'seed': seed_of(run), 'run': run,
+                       'origin': origin, 'variant': variant_label(v), 'steps': steps if v == dls_v else None,
+                       'damping': damping if v == dls_v else None, **m}
+                if v != '_raw':
+                    c = compare3c(res['_raw'], r)
+                    rec.update(diff3c_fields(c))
+                    diff_rows.append([LABEL[family], seed_of(run), origin, variant_label(v)]
+                                     + [cell3c(c[k], k) for k in C_KEYS])
+                records.append(rec)
+        blocks.append('\n'.join(f'- {line}' for line in checks))
+        blocks.append(md_table(['model', 'seed', 'checkpoint', 'variant'] + C_HEADERS, metric_rows))
+        blocks.append('Variant − raw, paired per pose:')
+        blocks.append(md_table(['model', 'seed', 'checkpoint', 'variant', 'Δ Err_post', 'Δ Err_resim',
+                                'Δ median pos. (mm)', 'Δ median rot./axis (°)', 'Δ success 1 mm/1°',
+                                'Δ success 10 mm/5°', 'Δ joint-limit viol.', 'Δ coverage'], diff_rows))
+        cross = []
+        for run, ft in fresh.items():
+            if run not in loaded or ft not in loaded:
+                continue
+            row = [LABEL[family_of(run)], seed_of(run)]
+            rec = {'split': 'test', 'family': family_of(run), 'task': task, 'seed': seed_of(run), 'run': ft,
+                   'origin': 'Part 3b − Task 1', 'variant': 'cross'}
+            for v in ('_raw', '_clamp', dls_v):
+                c = compare3c(loaded[run][v], loaded[ft][v])
+                row += [cell3c(c['succ10'], 'succ10'), cell3c(c['err_post'], 'err_post')]
+                rec.update(diff3c_fields(c, f'd3b_{variant_label(v)}'))
+            records.append(rec)
+            cross.append(row)
+        if cross:
+            blocks.append('Part 3b fine-tune − its Task 1 checkpoint, each with the same variant (paired per pose):')
+            blocks.append(md_table(['model', 'seed', 'raw: Δ success 10 mm/5°', 'raw: Δ Err_post',
+                                    'clamp: Δ success 10 mm/5°', 'clamp: Δ Err_post',
+                                    'DLS: Δ success 10 mm/5°', 'DLS: Δ Err_post'], cross))
+        fmpe = [r for r in loaded if family_of(r) == 'fmpe']
+        summary = []
+        for origin, runs in (('Task 1', [r for r in fmpe if r not in fresh.values()]),
+                             ('Part 3b', [r for r in fmpe if r in fresh.values()])):
+            if len(runs) != 3:
+                continue
+            for v in ('_raw', '_clamp', dls_v):
+                ms = [flat3c(loaded[r][v][0]) for r in runs]
+                summary.append([origin, variant_label(v)] + [
+                    f'{np.mean([m[k] for m in ms]):.4g} ± {np.std([m[k] for m in ms], ddof=1):.2g}'
+                    for k in ('err_post', 'pos_median_mm', 'success_1mm_1deg', 'success_10mm_5deg',
+                              'joint_limit_violation', 'coverage_mean')])
+        if summary:
+            blocks.append(f'{LABEL["fmpe"]}, {task}: mean ± standard deviation over the 3 seeds')
+            blocks.append(md_table(['checkpoint', 'variant', 'Err_post', 'pos. median (mm)', 'success 1 mm/1°',
+                                    'success 10 mm/5°', 'joint-limit viol.', 'coverage'], summary))
+    if missing:
+        blocks.append('Missing (not run yet): ' + ', '.join(missing))
+    write('part3c-test', blocks, records)
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('stage', choices=['part1-val', 'part1-test', 'part2-val', 'part2-tail', 'part2-test',
-                                     'part3-grid', 'part3-test', 'part3b-val', 'part3b-test'])
+                                     'part3-grid', 'part3-test', 'part3b-val', 'part3b-test', 'part3c-val',
+                                     'part3c-test'])
     p.add_argument('--solver', default=None, help='Parts 2 and 3: default the Part 1 decision')
     args = p.parse_args(argv)
     if args.stage.startswith('part1'):
@@ -642,6 +852,12 @@ def main(argv=None):
         part3_grid(solver)
     elif args.stage == 'part3b-val':
         part3b_val(solver)
+    elif args.stage == 'part3c-val':
+        part3c_val(solver)
+    elif args.stage == 'part3c-test':
+        if not SELECTION3C.exists():
+            p.error(f'no selection yet ({SELECTION3C.name}); run the part3c-val analysis first')
+        part3c_test(solver)
     else:
         path, before = (SELECTION3, 'part3-grid') if args.stage == 'part3-test' else (SELECTION3B, 'part3b-val')
         if not path.exists():

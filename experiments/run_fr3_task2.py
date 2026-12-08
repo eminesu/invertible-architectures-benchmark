@@ -21,6 +21,11 @@ Stages, in this order; run experiments/analyze_fr3_task2.py after each one:
               checkpoints, each task: 20 epochs x start lr 1e-4 / 1e-5, each scored on validation
   part3b-test the setting that passes on validation (metrics/analysis/fr3_task2_part3b_selection.json) on
               all four checkpoints of its task, scored on test; tasks without a passing setting are skipped
+  part3c-val  (post hoc, after Part 3b) refinement of the samples (experiments/refine_fr3_task2.py): raw, clamp
+              to the joint limits, and DLS with 1/2/3/5/10 steps x damping 1e-3/1e-2/1e-1; FMPE seed-0
+              checkpoints, each task, validation
+  part3c-test the DLS setting chosen per task (metrics/analysis/fr3_task2_part3c_selection.json) and clamp on
+              test, all eight checkpoints of the task: the four Task 1 ones and their Part 3b fine-tunes
 
 Checkpoints: FMPE alpha = 1 3M (300 epochs), seeds 0-2, and cFMPE 3M (300 epochs), seed 0, on fr3_6d and
 fr3_5d. Evaluation seed 0, --redraw-nonfinite, cFMPE at its nominal prior with --chunk 8192 (as Task 1).
@@ -72,6 +77,9 @@ SELECTION = OUT / 'fr3_task2_part2_selection.json'
 SELECTION3 = OUT / 'fr3_task2_part3_selection.json'
 FRESH_SETTINGS = ((20, 1e-4), (20, 1e-5))  # Part 3b: (epochs, start lr), each on new data every epoch
 SELECTION3B = OUT / 'fr3_task2_part3b_selection.json'
+DLS_STEPS = (1, 2, 3, 5, 10)              # Part 3c grid
+DLS_DAMPINGS = (1e-3, 1e-2, 1e-1)
+SELECTION3C = OUT / 'fr3_task2_part3c_selection.json'
 
 
 def checkpoints(family, task):
@@ -109,6 +117,33 @@ def result_stem(run, solver, setting, split):
     return f'{task_of(run)}_{run}_{TAG}{width}' + suffix(solver, setting, split)
 
 
+def refine_tag(steps=None, damping=None, raw=False):
+    """Part 3c variant suffix, as experiments/refine_fr3_task2.py names it."""
+    if raw:
+        return '_raw'
+    return '_clamp' if steps is None else f'_dls{int(steps)}_lam{damping:g}'
+
+
+def refine_stem(run, solver, variant, split):
+    """metrics/results/<stem>.{json,npz} of one Part 3c variant (variant: a refine_tag)."""
+    return result_stem(run, solver, 'scale1.0', 'test') + variant + ('_val' if split == 'val' else '')
+
+
+def refine_variants(steps, dampings):
+    return [refine_tag(raw=True), refine_tag()] + [refine_tag(k, lam) for lam in dampings for k in steps]
+
+
+def fresh_runs(task, selection3b=None):
+    """The Part 3b fine-tunes of a task's four checkpoints (empty if the task stopped at validation)."""
+    path = Path(selection3b or SELECTION3B)
+    if not path.exists():
+        raise SystemExit(f'no Part 3b selection ({path.name}); Part 3c needs the Part 3b runs')
+    sel = json.loads(path.read_text(encoding='utf-8'))['tasks'][task]
+    if not sel['passes']:
+        return []
+    return [finetune_name(run, sel['epochs'], sel['lr'], fresh=True) for f in FAMILIES for run in checkpoints(f, task)]
+
+
 def calibration_name(run, solver, setting, split):
     return f'{run}_{TAG}' + suffix(solver, setting, split)
 
@@ -140,6 +175,12 @@ def calibration_cmd(run, solver, setting, split):
         return [PY, '-u', 'experiments/evaluate_calibration.py', 'auto', run, *common]
     return [PY, '-u', 'experiments/evaluate_fr3_fif_cfmpe_calibration.py', 'cfmpe', run, *common,
             '--chunk', 8192, '--threads', 4]
+
+
+def refine_cmd(run, split, solver, steps, dampings):
+    return [PY, '-u', 'experiments/refine_fr3_task2.py', run, '--split', split, '--solver', solver,
+            '--steps', *steps, '--damping', *[f'{lam:g}' for lam in dampings], '--device', 'cuda', '--seed', 0,
+            '--reference', result_stem(run, solver, 'scale1.0', split)]
 
 
 def finetune_cmd(run, epochs, lr, fresh=False):
@@ -217,6 +258,20 @@ def jobs(stage, solver=None, selection=None):
                     out.append((finetune_cmd(run, epochs, lr, fresh=fresh), [(RUNS / ft / 'model.pt', None)]))
                     out.append((evaluate_cmd(ft, 'test', [solver]),
                                 [(RES / f'{result_stem(ft, solver, "scale1.0", "test")}.json', GT_TEST[task])]))
+    elif stage == 'part3c-val':
+        for task in TASKS:
+            run = checkpoints('fmpe', task)[0]
+            out.append((refine_cmd(run, 'val', solver, DLS_STEPS, DLS_DAMPINGS),
+                        [(RES / f'{refine_stem(run, solver, v, "val")}.json', GT_VAL[task])
+                         for v in refine_variants(DLS_STEPS, DLS_DAMPINGS)]))
+    elif stage == 'part3c-test':
+        for task in TASKS:
+            sel = selection['tasks'][task]
+            steps, damping = (sel['steps'],), (sel['damping'],)
+            for run in [r for f in FAMILIES for r in checkpoints(f, task)] + fresh_runs(task):
+                out.append((refine_cmd(run, 'test', solver, steps, damping),
+                            [(RES / f'{refine_stem(run, solver, v, "test")}.json', GT_TEST[task])
+                             for v in refine_variants(steps, damping)]))
     else:
         raise ValueError(stage)
     return out
@@ -267,7 +322,8 @@ def check_outputs(outputs):
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('stage', choices=['part1-val', 'part1-test', 'part2-val', 'part2-tail', 'part2-test',
-                                     'part3-grid', 'part3-test', 'part3b-val', 'part3b-test'])
+                                     'part3-grid', 'part3-test', 'part3b-val', 'part3b-test', 'part3c-val',
+                                     'part3c-test'])
     p.add_argument('--solver', default=None,
                    help=f'Parts 2 and 3; default: the Part 1 decision ({DECISION.relative_to(ROOT)})')
     p.add_argument('--execute', action='store_true', help='run the jobs (default: print the plan only)')
@@ -282,9 +338,10 @@ def main(argv=None):
         if args.solver not in SOLVERS:
             p.error(f'--solver must be one of {SOLVERS}')
         solver = args.solver
-    if args.stage in ('part2-test', 'part3-test', 'part3b-test'):
+    if args.stage in ('part2-test', 'part3-test', 'part3b-test', 'part3c-test'):
         path, before = {'part2-test': (SELECTION, 'part2-val'), 'part3-test': (SELECTION3, 'part3-grid'),
-                        'part3b-test': (SELECTION3B, 'part3b-val')}[args.stage]
+                        'part3b-test': (SELECTION3B, 'part3b-val'),
+                        'part3c-test': (SELECTION3C, 'part3c-val')}[args.stage]
         if not path.exists():
             p.error(f'no selection yet ({path.relative_to(ROOT)}); run the {before} analysis first')
         selection = json.loads(path.read_text(encoding='utf-8'))
