@@ -1,0 +1,77 @@
+{
+  "benchmark": "fr3_6d",
+  "model": "fr3_6d_fmpe_e300_s0_t2_midpointx32_clamp_val",
+  "n_conditions": 200,
+  "n_samples": 1000,
+  "n_gt_min": 1000,
+  "err_post": {
+    "mean": 0.012950126159748207,
+    "mean_clamped": 0.012950126159748207,
+    "median": 0.0051178837263563814,
+    "q1": 0.002878031412777128,
+    "q3": 0.010458670051780652,
+    "max": 0.21757660031856246,
+    "n_finite": 200
+  },
+  "err_post_biased": {
+    "mean": 0.018565845093842424,
+    "mean_clamped": 0.018565845093842424,
+    "median": 0.010835467414403749,
+    "q1": 0.008543401838001272,
+    "q3": 0.016110945247384906,
+    "max": 0.2230322279626687,
+    "n_finite": 200
+  },
+  "err_resim": {
+    "mean": 0.0013232281164639445,
+    "mean_clamped": 0.0013232281164639445,
+    "median": 0.0007904703003550147,
+    "q1": 0.0004389087093737358,
+    "q3": 0.0016623605488540183,
+    "max": 0.007966081399330477,
+    "n_finite": 200
+  },
+  "resim_failed_fraction": 0.0,
+  "inference_seconds": 59.554698800027836,
+  "inference_ms_per_condition": 0.0002484998549334705,
+  "clamp": 10.0,
+  "evaluation_scope": "full",
+  "gt_options": {},
+  "split": "val",
+  "gt_sha256": "28a1c3cb09ac0a98cae41165ac7a991bba47eb861bd69ce3c205756b9dcefe3b",
+  "pos_err_mm": {
+    "median": 3.016730851222837,
+    "mean": 4.073180086360356,
+    "p95": 8.665954817281872
+  },
+  "rot_err_deg": {
+    "median": 0.6737732613274723,
+    "mean": 0.9426767745233877,
+    "p95": 2.269865547236791
+  },
+  "success_rate": {
+    "1mm_1deg": 0.05631,
+    "10mm_5deg": 0.96042
+  },
+  "joint_limit_violation_fraction": 0.0,
+  "coverage": {
+    "delta_rad": 0.1,
+    "median": 0.996,
+    "mean": 0.986405,
+    "p95": 1.0
+  },
+  "method": "midpoint",
+  "steps": 32,
+  "nfe": 64,
+  "n_params": 2997335,
+  "device": "cuda",
+  "evaluation_seed": 0,
+  "n_redrawn_nonfinite": 0,
+  "sampling_seconds": 59.28883680002764,
+  "run": "fr3_6d_fmpe_e300_s0",
+  "refinement": {
+    "kind": "clamp"
+  },
+  "refine_seconds": 0.26586200000019744,
+  "n_abs_gt_10rad": 0
+}

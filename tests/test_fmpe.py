@@ -53,6 +53,53 @@ def test_sample_interface_and_shapes():
     assert torch.allclose(x.reshape(-1, 4).std(0), model.x_std, rtol=0.05)
 
 
+def _base_draws(model, y_star, n, **kw):
+    """An untrained FMPE has v = 0, so its samples are x(0) mapped to raw units; undo that map."""
+    x = model.sample(y_star, n, steps=2, generator=torch.Generator().manual_seed(0), **kw)
+    return ((x - model.x_mean) / model.x_std).reshape(-1, model.x_dims)
+
+
+def test_default_latent_settings_draw_the_plain_gaussian_unchanged():
+    model = FMPE(7, 3, 16, 2)
+    model.set_normalization(torch.randn(100, 7) * 2 + 1, torch.randn(100, 3))
+    y_star = np.random.RandomState(0).randn(4, 3).astype(np.float32)
+    plain = _base_draws(model, y_star, 50)
+    explicit = _base_draws(model, y_star, 50, latent_scale=1.0, truncate_radius=None)
+    reference = torch.randn(4 * 50, 7, generator=torch.Generator().manual_seed(0))
+    assert torch.equal(plain, explicit)
+    assert torch.allclose(plain, reference, atol=1e-5)
+
+
+def test_latent_scale_shrinks_the_base_gaussian():
+    model = FMPE(7, 3, 16, 2)
+    model.set_normalization(torch.randn(100, 7) * 2 + 1, torch.randn(100, 3))
+    y_star = np.zeros((2, 3), dtype=np.float32)
+    plain = _base_draws(model, y_star, 20_000)
+    half = _base_draws(model, y_star, 20_000, latent_scale=0.5)
+    assert torch.allclose(half, 0.5 * plain, atol=1e-5)  # same draws, scaled
+    assert abs(half.std().item() - 0.5) < 0.01
+
+
+def test_truncation_keeps_every_draw_inside_the_radius():
+    model = FMPE(7, 3, 16, 2)
+    model.set_normalization(torch.randn(100, 7) * 2 + 1, torch.randn(100, 3))
+    y_star = np.zeros((2, 3), dtype=np.float32)
+    plain = _base_draws(model, y_star, 50_000)
+    cut = _base_draws(model, y_star, 50_000, truncate_radius=3.0)
+    assert (plain.norm(dim=1) > 3.0).any()            # P(|z| > 3) is about 0.25 in 7 dimensions
+    assert (cut.norm(dim=1) <= 3.0 + 1e-5).all()
+    inside = plain.norm(dim=1) <= 3.0                  # draws already inside are kept as they are
+    assert torch.allclose(cut[inside], plain[inside], atol=1e-5)
+    assert torch.equal(cut, _base_draws(model, y_star, 50_000, truncate_radius=3.0))  # reproducible
+
+
+@pytest.mark.parametrize('kw', [{'latent_scale': 0.0}, {'latent_scale': -1.0}, {'truncate_radius': 0.0}])
+def test_invalid_latent_settings_are_refused(kw):
+    model = FMPE(7, 3, 16, 2)
+    with pytest.raises(ValueError):
+        model.sample(np.zeros((1, 3), dtype=np.float32), 2, steps=1, **kw)
+
+
 # Importing bayesflow (tests/test_npse.py) turns torch autograd off process-wide.
 @torch.enable_grad()
 def test_learns_conditional_gaussian():

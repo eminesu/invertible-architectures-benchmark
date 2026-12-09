@@ -1,0 +1,99 @@
+{
+  "benchmark": "fr3_6d",
+  "model": "fr3_6d_fmpe_e300_s2_d0_t2_eulerx64_lm30_lam0.1",
+  "n_conditions": 1000,
+  "n_samples": 1000,
+  "n_gt_min": 1000,
+  "err_post": {
+    "mean": 0.010891912492765232,
+    "mean_clamped": 0.010891912492765232,
+    "median": 0.004643508810038499,
+    "q1": 0.002220906806500389,
+    "q3": 0.01086228327955429,
+    "max": 0.2880972645765968,
+    "n_finite": 1000
+  },
+  "err_post_biased": {
+    "mean": 0.016493909850120194,
+    "mean_clamped": 0.016493909850120194,
+    "median": 0.010317431656087811,
+    "q1": 0.007912302131250805,
+    "q3": 0.016403386612394946,
+    "max": 0.2931604022166624,
+    "n_finite": 1000
+  },
+  "err_resim": {
+    "mean": 0.00027688229016788266,
+    "mean_clamped": 0.00027688229016788266,
+    "median": 3.196052325306078e-05,
+    "q1": 5.300599688716886e-07,
+    "q3": 0.00024066087619891802,
+    "max": 0.010222780767632063,
+    "n_finite": 1000
+  },
+  "resim_failed_fraction": 0.0,
+  "inference_seconds": 346.1907858000486,
+  "inference_ms_per_condition": 2.4600012693554163e-05,
+  "clamp": 10.0,
+  "evaluation_scope": "full",
+  "gt_options": {},
+  "gt_sha256": "711109df632d22444df9f80fbe87ac994d71687e44c6b6796eddaa4777c01063",
+  "pos_err_mm": {
+    "median": 8.092071311423672e-14,
+    "mean": 0.026620357684605203,
+    "p95": 2.347972415895992e-13
+  },
+  "rot_err_deg": {
+    "median": 1.8545661346538782e-14,
+    "mean": 0.0639933904916658,
+    "p95": 5.594306524732645e-14
+  },
+  "success_rate": {
+    "1mm_1deg": 0.989867,
+    "10mm_5deg": 0.996203
+  },
+  "joint_limit_violation_fraction": 0.0,
+  "coverage": {
+    "delta_rad": 0.1,
+    "median": 0.996,
+    "mean": 0.990278,
+    "p95": 1.0
+  },
+  "method": "euler",
+  "steps": 64,
+  "nfe": 64,
+  "n_params": 2997335,
+  "device": "cuda",
+  "split": "test",
+  "evaluation_seed": 0,
+  "n_redrawn_nonfinite": 0,
+  "sampling_seconds": 299.0706638999982,
+  "run": "fr3_6d_fmpe_e300_s2_d0",
+  "raw_check": {
+    "reference": "fr3_6d_fr3_6d_fmpe_e300_s2_d0_t2_eulerx64",
+    "found": true,
+    "kind": "quick: raw samples not scored again",
+    "max_abs_diff_pos_median_per_pose_mm": 0.0,
+    "diff_success_1mm_1deg": 0.0
+  },
+  "refinement": {
+    "kind": "lm",
+    "iterations": 30,
+    "damping_start": 0.1,
+    "damping_down": 3.0,
+    "damping_up": 4.0,
+    "damping_range": [
+      0.0001,
+      10.0
+    ],
+    "accept": "only if the weighted error falls",
+    "frozen": "joints at a limit whose step points out of it",
+    "accepted_fraction": 0.24604803333333333,
+    "w_pos": 17.453292519943297,
+    "joints": "all 7",
+    "clamped": "before and after every step",
+    "dtype": "float64"
+  },
+  "refine_seconds": 47.120121900050435,
+  "n_abs_gt_10rad": 0
+}

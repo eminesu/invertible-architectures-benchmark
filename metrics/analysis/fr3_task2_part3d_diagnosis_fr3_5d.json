@@ -1,0 +1,117 @@
+{
+  "run": "fr3_5d_fmpe_e300_s0",
+  "problem": "fr3_5d",
+  "split": "val",
+  "solver": "euler:64",
+  "evaluation_seed": 0,
+  "reference": {
+    "kind": "dls",
+    "steps": 10,
+    "damping": 0.1
+  },
+  "more_steps": 30,
+  "lm_iterations": 30,
+  "lm_accepted_fraction": 0.2308975,
+  "n_samples": 200000,
+  "n_redrawn_nonfinite": 0,
+  "success_1mm_1deg": {
+    "raw": 0.19148,
+    "dls10": 0.97877,
+    "dls30": 0.98243,
+    "lm30": 0.99575
+  },
+  "n_miss": 4246,
+  "miss_fraction": 0.02123,
+  "classes": [
+    {
+      "class": "needs more steps",
+      "n": 757,
+      "frac_of_misses": 0.17828544512482336,
+      "frac_of_samples": 0.003785,
+      "fixed_by_lm": 751
+    },
+    {
+      "class": "solution beyond a limit",
+      "n": 3485,
+      "frac_of_misses": 0.8207724917569477,
+      "frac_of_samples": 0.017425,
+      "fixed_by_lm": 2647,
+      "n_ending_outside_the_limits": 3484
+    },
+    {
+      "class": "stuck at a limit",
+      "n": 0,
+      "frac_of_misses": 0.0,
+      "frac_of_samples": 0.0,
+      "fixed_by_lm": 0
+    },
+    {
+      "class": "stuck elsewhere",
+      "n": 4,
+      "frac_of_misses": 0.0009420631182289214,
+      "frac_of_samples": 2e-05,
+      "fixed_by_lm": 0
+    }
+  ],
+  "lm_fixes": 3398,
+  "lm_breaks": 2,
+  "misses_at_limit_per_joint": {
+    "joint 1": {
+      "lower": 746,
+      "upper": 621
+    },
+    "joint 2": {
+      "lower": 619,
+      "upper": 400
+    },
+    "joint 3": {
+      "lower": 289,
+      "upper": 292
+    },
+    "joint 4": {
+      "lower": 341,
+      "upper": 11
+    },
+    "joint 5": {
+      "lower": 210,
+      "upper": 282
+    },
+    "joint 6": {
+      "lower": 666,
+      "upper": 344
+    }
+  },
+  "smallest_singular_value": {
+    "misses": {
+      "n": 4246,
+      "median": 0.48841606241491664,
+      "p10": 0.08845871674811857,
+      "frac_below_0.01": 0.004239284032030146,
+      "frac_below_0.1": 0.11375412152614225
+    },
+    "successes": {
+      "n": 195754,
+      "median": 0.4967997168883901,
+      "p10": 0.11286267164501332,
+      "frac_below_0.01": 0.008592417013190023,
+      "frac_below_0.1": 0.08545930095936737
+    }
+  },
+  "raw_start": {
+    "misses": {
+      "within_10mm_5deg": 0.8403203014601979,
+      "inside_limits": 0.08502119642016015
+    },
+    "successes": {
+      "within_10mm_5deg": 0.9961073592365929,
+      "inside_limits": 0.9876426535345383
+    }
+  },
+  "misses_per_pose": {
+    "median": 0.0115,
+    "max": 0.229,
+    "poses_with_any": 177,
+    "n_poses": 200
+  },
+  "seconds": 105.22907400131226
+}

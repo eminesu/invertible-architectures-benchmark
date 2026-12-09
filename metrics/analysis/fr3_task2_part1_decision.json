@@ -1,0 +1,12 @@
+{
+  "solver": "euler:64",
+  "rule": "midpoint:32 only if, on all six FMPE test checkpoints, paired Err_post is lower by more than 2 standard errors and the median position error is not higher by more than 2 standard errors",
+  "fmpe_checkpoints_passing": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+  ]
+}

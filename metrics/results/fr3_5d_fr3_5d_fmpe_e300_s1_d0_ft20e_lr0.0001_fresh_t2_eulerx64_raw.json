@@ -1,0 +1,83 @@
+{
+  "benchmark": "fr3_5d",
+  "model": "fr3_5d_fmpe_e300_s1_d0_ft20e_lr0.0001_fresh_t2_eulerx64_raw",
+  "n_conditions": 1000,
+  "n_samples": 1000,
+  "n_gt_min": 1000,
+  "err_post": {
+    "mean": 0.0015573403637344065,
+    "mean_clamped": 0.0015573403637344065,
+    "median": 0.0006333760002997513,
+    "q1": 0.00014038811077650426,
+    "q3": 0.001560564198845267,
+    "max": 0.06838962368273266,
+    "n_finite": 1000
+  },
+  "err_post_biased": {
+    "mean": 0.007387593413210845,
+    "mean_clamped": 0.007387593413210845,
+    "median": 0.00648357733126026,
+    "q1": 0.00597633180502595,
+    "q3": 0.007355602055325837,
+    "max": 0.07411636203945249,
+    "n_finite": 1000
+  },
+  "err_resim": {
+    "mean": 0.0001509133044116674,
+    "mean_clamped": 0.0001509133044116674,
+    "median": 6.500622938950353e-05,
+    "q1": 4.4531278011755406e-05,
+    "q3": 0.00011369250874754632,
+    "max": 0.007581383148651854,
+    "n_finite": 1000
+  },
+  "resim_failed_fraction": 0.0,
+  "inference_seconds": 296.9600913999893,
+  "inference_ms_per_condition": 2.4600012693554163e-05,
+  "clamp": 10.0,
+  "evaluation_scope": "full",
+  "gt_options": {},
+  "gt_sha256": "bf60146d296ef6541c2f33224b26f9c6bcebe5604c4e62ef4b207fa99b80ecc8",
+  "pos_err_mm": {
+    "median": 1.8563005542125406,
+    "mean": 2.3347081994747363,
+    "p95": 5.309340649771824
+  },
+  "axis_err_deg": {
+    "median": 0.27163103428534663,
+    "mean": 0.3512346996658434,
+    "p95": 0.8172749814190936
+  },
+  "success_rate": {
+    "1mm_1deg": 0.187181,
+    "10mm_5deg": 0.958499
+  },
+  "joint_limit_violation_fraction": 0.036327,
+  "coverage": {
+    "delta_rad": 0.5,
+    "median": 0.986,
+    "mean": 0.978647,
+    "p95": 1.0
+  },
+  "method": "euler",
+  "steps": 64,
+  "nfe": 64,
+  "n_params": 2995847,
+  "device": "cuda",
+  "split": "test",
+  "evaluation_seed": 0,
+  "n_redrawn_nonfinite": 0,
+  "sampling_seconds": 296.9600913999893,
+  "run": "fr3_5d_fmpe_e300_s1_d0_ft20e_lr0.0001_fresh",
+  "refinement": null,
+  "refine_seconds": 0.0,
+  "n_abs_gt_10rad": 0,
+  "raw_check": {
+    "reference": "fr3_5d_fr3_5d_fmpe_e300_s1_d0_ft20e_lr0.0001_fresh_t2_eulerx64",
+    "found": true,
+    "max_abs_diff_err_post_per_pose": 0.0,
+    "max_abs_diff_pos_median_per_pose_mm": 0.0,
+    "diff_success_1mm_1deg": 0.0,
+    "diff_err_post_mean": 0.0
+  }
+}

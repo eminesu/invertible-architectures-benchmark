@@ -1,0 +1,24 @@
+{
+  "solver": "euler:64",
+  "tasks": {
+    "fr3_6d": {
+      "epochs": 20,
+      "lr": 0.0001,
+      "passes": true,
+      "d_err_post_mean": -0.0009849541508325011,
+      "d_err_post_se": 0.00021129982280014404,
+      "d_pos_mean": -0.017925629034944036,
+      "d_pos_se": 0.014961192791059966
+    },
+    "fr3_5d": {
+      "epochs": 20,
+      "lr": 0.0001,
+      "passes": true,
+      "d_err_post_mean": -0.00010229323071608148,
+      "d_err_post_se": 3.510627190685691e-05,
+      "d_pos_mean": -0.0436603303779607,
+      "d_pos_se": 0.009795898873107044
+    }
+  },
+  "rule": "Part 3b rule (fine-tuning on new data) on one task's FMPE seed-0 checkpoint. rows: {(epochs, lr):\n{'err_post', 'd_err_post', 'd_pos'} (paired differences to the checkpoint)}. A setting passes if its\nErr_post is lower than the checkpoint's by more than 2 standard errors and its median position error is\nnot higher by more than 2 standard errors. Of the passing settings the lowest Err_post wins (ties: the\nlower lr). A task with a passing setting runs it on test on all four checkpoints; otherwise it stops at\nvalidation (passes: false; epochs and lr then name the lowest-Err_post setting, for the record)."
+}
