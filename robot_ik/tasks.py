@@ -31,7 +31,7 @@ class _Fr3Task:
         out = []
         for s in range(0, len(x), chunk):
             p, R = fk(torch.as_tensor(x[s:s + chunk]))
-            out.append(encode(p, R, self.task).numpy())
+            out.append(encode(p, R, self.task).detach().cpu().numpy())  #out.append(encode(p, R, self.task).numpy())
         return np.concatenate(out) if out else np.empty((0, self.n_observations))
 
     def ground_truth(self, y_star, n_gt, seed, verbose=True):
