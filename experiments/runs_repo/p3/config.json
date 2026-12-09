@@ -1,0 +1,85 @@
+{
+  "problem": "fr3_6d",
+  "run_name": "p3",
+  "resume": false,
+  "nb_nodes": 12,
+  "width": 9,
+  "hidden": 1024,
+  "layers": 3,
+  "clamp": 2.5,
+  "softflow_scale": 0.001,
+  "standardize_y": false,
+  "optimizer": "adamw",
+  "lr": 0.0001,
+  "weight_decay": 1.8e-05,
+  "lr_decay": 0.9794578299341784,
+  "lr_decay_steps": 39062,
+  "clip_value": 0.0,
+  "clip_norm": 1.0,
+  "batch_size": 128,
+  "steps": 60000,
+  "n_train": 1000000,
+  "n_val": 20000,
+  "seed": 0,
+  "tf32": false,
+  "log_every": 500,
+  "eval_every": 5000,
+  "save_every": 20000,
+  "x_dims": 7,
+  "y_dims": 9,
+  "limits": [
+    [
+      -2.9007,
+      2.9007
+    ],
+    [
+      -1.8361,
+      1.8361
+    ],
+    [
+      -2.9007,
+      2.9007
+    ],
+    [
+      -3.077,
+      -0.1169
+    ],
+    [
+      -2.8763,
+      2.8763
+    ],
+    [
+      0.4398,
+      4.6216
+    ],
+    [
+      -3.0508,
+      3.0508
+    ]
+  ],
+  "y_mean": [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+  ],
+  "y_std": [
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0
+  ],
+  "n_params": 50983128,
+  "device": "cuda:0",
+  "torch": "2.14.1+cu126"
+}

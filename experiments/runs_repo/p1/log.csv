@@ -1,0 +1,2 @@
+step,train_loss,grad_norm,lr,seconds,val_nll,resim_mean,resim_median,resim_nan
+500,8.400179470544056e+28,inf,0.0005,18.212453365325928,,,,

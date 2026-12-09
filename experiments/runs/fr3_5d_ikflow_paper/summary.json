@@ -1,0 +1,21 @@
+{
+  "run": "fr3_5d_ikflow_paper",
+  "problem": "fr3_5d",
+  "model": "ikflow",
+  "n_params": 50909400,
+  "hidden": 1024,
+  "width": 9,
+  "blocks": 12,
+  "z_dims": 9,
+  "n_train": 2500000,
+  "epochs": 51,
+  "steps": 996081,
+  "ema": 0.0,
+  "schedule": "step",
+  "val_loss": 4.3776050707585683e+27,
+  "val_nll": 4.3776050707585683e+27,
+  "err_resim_provisional": 1.1122074741435728,
+  "resim_failed_fraction": 0.0,
+  "latent_scale_resim": 0.25,
+  "train_seconds": 36870.85976266861
+}
