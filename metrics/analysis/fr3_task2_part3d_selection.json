@@ -1,0 +1,115 @@
+{
+  "solver": "euler:64",
+  "tasks": {
+    "fr3_6d": {
+      "reference": {
+        "solver": "euler:64",
+        "steps": 10,
+        "damping": 0.1
+      },
+      "midpoint_dls": {
+        "passes": false,
+        "d_err_post": {
+          "mean": -0.00024268364497771755,
+          "se": 4.954571271077197e-05,
+          "counts": true
+        },
+        "d_success_1mm_1deg": {
+          "mean": -0.0007000000000000001,
+          "se": 0.00014631143214349093,
+          "counts": true
+        },
+        "tie_rule": "tie"
+      },
+      "dls30": {
+        "passes": true,
+        "d_success_1mm_1deg": {
+          "mean": 0.005705000000000003,
+          "se": 0.00045863011557743675,
+          "counts": true
+        },
+        "d_err_post": {
+          "mean": -0.0001595727420007381,
+          "se": 5.305459248235043e-05,
+          "counts": true
+        }
+      },
+      "lm30": {
+        "passes": true,
+        "d_success_1mm_1deg": {
+          "mean": 0.022790000000000008,
+          "se": 0.0019490313275003785,
+          "counts": true
+        },
+        "d_err_post": {
+          "mean": -0.0005192532693483668,
+          "se": 0.0002542931156162153,
+          "counts": true
+        },
+        "d_success_vs_dls30": {
+          "mean": 0.017085000000000006,
+          "se": 0.0018055160803999817,
+          "counts": true
+        }
+      },
+      "refinement_choice": "LM 30"
+    },
+    "fr3_5d": {
+      "reference": {
+        "solver": "euler:64",
+        "steps": 10,
+        "damping": 0.1
+      },
+      "midpoint_dls": {
+        "passes": false,
+        "d_err_post": {
+          "mean": -7.353766247100595e-05,
+          "se": 1.1976514206740335e-05,
+          "counts": true
+        },
+        "d_success_1mm_1deg": {
+          "mean": -0.0005899999999999999,
+          "se": 0.00014737058883054424,
+          "counts": true
+        },
+        "tie_rule": "tie"
+      },
+      "dls30": {
+        "passes": true,
+        "d_success_1mm_1deg": {
+          "mean": 0.0036600000000000027,
+          "se": 0.0003383703183818126,
+          "counts": true
+        },
+        "d_err_post": {
+          "mean": -1.9005157420477412e-05,
+          "se": 5.585317803415018e-06,
+          "counts": true
+        }
+      },
+      "lm30": {
+        "passes": true,
+        "d_success_1mm_1deg": {
+          "mean": 0.01698000000000001,
+          "se": 0.001840334795846674,
+          "counts": true
+        },
+        "d_err_post": {
+          "mean": -7.542547237508523e-05,
+          "se": 2.1998750358820893e-05,
+          "counts": true
+        },
+        "d_success_vs_dls30": {
+          "mean": 0.013320000000000005,
+          "se": 0.0017471838072399273,
+          "counts": true
+        }
+      },
+      "refinement_choice": "LM 30"
+    }
+  },
+  "rules": {
+    "midpoint": "Part 3d (a) rule. c: paired differences (midpoint x 32 + DLS) - (Euler x 64 + DLS), compare3c. Passes\nif Err_post is lower by more than 2 standard errors and success at 1 mm / 1 deg is not lower by more\nthan 2 standard errors.",
+    "refinement": "Part 3d (c) rule. c_dls, c_lm: DLS 30 and LM 30 - the reference DLS; c_lm_vs_dls: LM 30 - DLS 30\n(paired). If both pass, LM 30 only if its success is higher than DLS 30's by more than 2 standard\nerrors, else DLS 30 (the simpler one); if one passes, that one; else none (the reference stays)."
+  }
+}

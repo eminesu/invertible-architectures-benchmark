@@ -26,6 +26,12 @@ Stages, in this order; run experiments/analyze_fr3_task2.py after each one:
               checkpoints, each task, validation
   part3c-test the DLS setting chosen per task (metrics/analysis/fr3_task2_part3c_selection.json) and clamp on
               test, all eight checkpoints of the task: the four Task 1 ones and their Part 3b fine-tunes
+  part3d-val  (post hoc, after the Part 3c test) FMPE seed-0 checkpoints, validation, against the Part 3c DLS:
+              (a) midpoint x 32 + the same DLS; (b) a diagnosis of the samples that still miss 1 mm / 1 deg
+              (experiments/diagnose_refine_fr3_task2.py); (c) the limit-aware LM after 10 and 30 iterations
+              and, as a control, DLS with 30 steps. Never rewrites a Part 3c result (--keep-existing)
+  part3d-test the refinement chosen on validation (metrics/analysis/fr3_task2_part3d_selection.json) on test,
+              the 16 models of part3c-test, from their Part 3c raw samples (checked, not rewritten)
 
 Checkpoints: FMPE alpha = 1 3M (300 epochs), seeds 0-2, and cFMPE 3M (300 epochs), seed 0, on fr3_6d and
 fr3_5d. Evaluation seed 0, --redraw-nonfinite, cFMPE at its nominal prior with --chunk 8192 (as Task 1).
@@ -80,6 +86,11 @@ SELECTION3B = OUT / 'fr3_task2_part3b_selection.json'
 DLS_STEPS = (1, 2, 3, 5, 10)              # Part 3c grid
 DLS_DAMPINGS = (1e-3, 1e-2, 1e-1)
 SELECTION3C = OUT / 'fr3_task2_part3c_selection.json'
+MIDPOINT = 'midpoint:32'                   # Part 3d (a)
+DLS_MORE = 30                              # Part 3d: DLS control with more steps, and "needs more steps"
+LM_STEPS = (10, 30)                        # Part 3d (c): LM iterations scored
+LM_DAMPING = 0.1                           # LM starting damping
+SELECTION3D = OUT / 'fr3_task2_part3d_selection.json'
 
 
 def checkpoints(family, task):
@@ -122,6 +133,24 @@ def refine_tag(steps=None, damping=None, raw=False):
     if raw:
         return '_raw'
     return '_clamp' if steps is None else f'_dls{int(steps)}_lam{damping:g}'
+
+
+def lm_tag(steps, damping):
+    """Part 3d LM variant suffix, as experiments/refine_fr3_task2.py names it."""
+    return f'_lm{int(steps)}_lam{damping:g}'
+
+
+def diagnosis_path(task):
+    return OUT / f'fr3_task2_part3d_diagnosis_{task}.json'
+
+
+def choice_variant(choice, damping):
+    """(refine_fr3_task2 arguments, variant suffix) of a Part 3d refinement choice ('LM 30' or 'DLS 30')."""
+    if choice == f'LM {max(LM_STEPS)}':
+        return ['--lm-steps', max(LM_STEPS), '--lm-damping', f'{LM_DAMPING:g}'], lm_tag(max(LM_STEPS), LM_DAMPING)
+    if choice == f'DLS {DLS_MORE}':
+        return ['--steps', DLS_MORE, '--damping', f'{damping:g}'], refine_tag(DLS_MORE, damping)
+    raise ValueError(choice)
 
 
 def refine_stem(run, solver, variant, split):
@@ -272,6 +301,36 @@ def jobs(stage, solver=None, selection=None):
                 out.append((refine_cmd(run, 'test', solver, steps, damping),
                             [(RES / f'{refine_stem(run, solver, v, "test")}.json', GT_TEST[task])
                              for v in refine_variants(steps, damping)]))
+    elif stage == 'part3d-val':
+        for task in TASKS:
+            run, gt = checkpoints('fmpe', task)[0], GT_VAL[task]
+            sel = selection['tasks'][task]
+            steps, damping = sel['steps'], sel['damping']
+            # (a) midpoint x 32 samples (Part 1 validation draws), the Part 3c DLS
+            out.append((refine_cmd(run, 'val', MIDPOINT, (steps,), (damping,)) + ['--keep-existing'],
+                        [(RES / f'{refine_stem(run, MIDPOINT, v, "val")}.json', gt)
+                         for v in refine_variants((steps,), (damping,))]))
+            # (c) LM and the DLS control on the Part 1 / Part 3c samples
+            out.append((refine_cmd(run, 'val', solver, (DLS_MORE,), (damping,))
+                        + ['--lm-steps', *LM_STEPS, '--lm-damping', f'{LM_DAMPING:g}', '--keep-existing'],
+                        [(RES / f'{refine_stem(run, solver, v, "val")}.json', gt)
+                         for v in (refine_tag(DLS_MORE, damping), *(lm_tag(k, LM_DAMPING) for k in LM_STEPS))]))
+            # (b) diagnosis
+            out.append(([PY, '-u', 'experiments/diagnose_refine_fr3_task2.py', run, '--split', 'val', '--solver',
+                         solver, '--steps', steps, '--more', DLS_MORE, '--damping', f'{damping:g}', '--lm-steps',
+                         max(LM_STEPS), '--device', 'cuda', '--seed', 0, '--out', diagnosis_path(task)],
+                        [(diagnosis_path(task), None)]))
+    elif stage == 'part3d-test':
+        for task in TASKS:
+            sel = selection['tasks'][task]
+            if sel['refinement_choice'] is None:
+                continue  # nothing passed on validation: the Part 3c DLS stays
+            args, v = choice_variant(sel['refinement_choice'], sel['reference']['damping'])
+            for run in [r for f in FAMILIES for r in checkpoints(f, task)] + fresh_runs(task):
+                out.append(([PY, '-u', 'experiments/refine_fr3_task2.py', run, '--split', 'test', '--solver', solver,
+                             *args, '--device', 'cuda', '--seed', 0,
+                             '--reference', result_stem(run, solver, 'scale1.0', 'test'), '--keep-existing'],
+                            [(RES / f'{refine_stem(run, solver, v, "test")}.json', GT_TEST[task])]))
     else:
         raise ValueError(stage)
     return out
@@ -323,7 +382,7 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('stage', choices=['part1-val', 'part1-test', 'part2-val', 'part2-tail', 'part2-test',
                                      'part3-grid', 'part3-test', 'part3b-val', 'part3b-test', 'part3c-val',
-                                     'part3c-test'])
+                                     'part3c-test', 'part3d-val', 'part3d-test'])
     p.add_argument('--solver', default=None,
                    help=f'Parts 2 and 3; default: the Part 1 decision ({DECISION.relative_to(ROOT)})')
     p.add_argument('--execute', action='store_true', help='run the jobs (default: print the plan only)')
@@ -338,10 +397,12 @@ def main(argv=None):
         if args.solver not in SOLVERS:
             p.error(f'--solver must be one of {SOLVERS}')
         solver = args.solver
-    if args.stage in ('part2-test', 'part3-test', 'part3b-test', 'part3c-test'):
+    if args.stage in ('part2-test', 'part3-test', 'part3b-test', 'part3c-test', 'part3d-val', 'part3d-test'):
         path, before = {'part2-test': (SELECTION, 'part2-val'), 'part3-test': (SELECTION3, 'part3-grid'),
                         'part3b-test': (SELECTION3B, 'part3b-val'),
-                        'part3c-test': (SELECTION3C, 'part3c-val')}[args.stage]
+                        'part3c-test': (SELECTION3C, 'part3c-val'),
+                        'part3d-val': (SELECTION3C, 'part3c-val'),
+                        'part3d-test': (SELECTION3D, 'part3d-val')}[args.stage]
         if not path.exists():
             p.error(f'no selection yet ({path.relative_to(ROOT)}); run the {before} analysis first')
         selection = json.loads(path.read_text(encoding='utf-8'))

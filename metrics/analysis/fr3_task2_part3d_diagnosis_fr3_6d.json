@@ -1,0 +1,121 @@
+{
+  "run": "fr3_6d_fmpe_e300_s0",
+  "problem": "fr3_6d",
+  "split": "val",
+  "solver": "euler:64",
+  "evaluation_seed": 0,
+  "reference": {
+    "kind": "dls",
+    "steps": 10,
+    "damping": 0.1
+  },
+  "more_steps": 30,
+  "lm_iterations": 30,
+  "lm_accepted_fraction": 0.24566,
+  "n_samples": 200000,
+  "n_redrawn_nonfinite": 0,
+  "success_1mm_1deg": {
+    "raw": 0.105365,
+    "dls10": 0.968085,
+    "dls30": 0.97379,
+    "lm30": 0.990875
+  },
+  "n_miss": 6383,
+  "miss_fraction": 0.031915,
+  "classes": [
+    {
+      "class": "needs more steps",
+      "n": 1179,
+      "frac_of_misses": 0.18470938430205233,
+      "frac_of_samples": 0.005895,
+      "fixed_by_lm": 1156
+    },
+    {
+      "class": "solution beyond a limit",
+      "n": 5177,
+      "frac_of_misses": 0.8110606297979007,
+      "frac_of_samples": 0.025885,
+      "fixed_by_lm": 3402,
+      "n_ending_outside_the_limits": 5177
+    },
+    {
+      "class": "stuck at a limit",
+      "n": 0,
+      "frac_of_misses": 0.0,
+      "frac_of_samples": 0.0,
+      "fixed_by_lm": 0
+    },
+    {
+      "class": "stuck elsewhere",
+      "n": 27,
+      "frac_of_misses": 0.004229985900047,
+      "frac_of_samples": 0.000135,
+      "fixed_by_lm": 2
+    }
+  ],
+  "lm_fixes": 4560,
+  "lm_breaks": 2,
+  "misses_at_limit_per_joint": {
+    "joint 1": {
+      "lower": 1013,
+      "upper": 917
+    },
+    "joint 2": {
+      "lower": 831,
+      "upper": 518
+    },
+    "joint 3": {
+      "lower": 374,
+      "upper": 432
+    },
+    "joint 4": {
+      "lower": 375,
+      "upper": 25
+    },
+    "joint 5": {
+      "lower": 282,
+      "upper": 291
+    },
+    "joint 6": {
+      "lower": 758,
+      "upper": 375
+    },
+    "joint 7": {
+      "lower": 506,
+      "upper": 672
+    }
+  },
+  "smallest_singular_value": {
+    "misses": {
+      "n": 6383,
+      "median": 0.45469247613220704,
+      "p10": 0.08178589838643664,
+      "frac_below_0.01": 0.0037599874667084443,
+      "frac_below_0.1": 0.122669591101363
+    },
+    "successes": {
+      "n": 193617,
+      "median": 0.4320297014604026,
+      "p10": 0.10343947342121679,
+      "frac_below_0.01": 0.00791769317776848,
+      "frac_below_0.1": 0.0958593511933353
+    }
+  },
+  "raw_start": {
+    "misses": {
+      "within_10mm_5deg": 0.8287639041203196,
+      "inside_limits": 0.09807300642331192
+    },
+    "successes": {
+      "within_10mm_5deg": 0.9896031856706797,
+      "inside_limits": 0.9849186796613933
+    }
+  },
+  "misses_per_pose": {
+    "median": 0.0195,
+    "max": 0.245,
+    "poses_with_any": 181,
+    "n_poses": 200
+  },
+  "seconds": 105.84977555274963
+}

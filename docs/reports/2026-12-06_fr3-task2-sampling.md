@@ -177,6 +177,51 @@ fine-tuning. The models are not changed. The rule was written here before any Pa
   violation, coverage and time. No rule decides whether clamp or DLS is adopted.
 - **Time.** The refinement's compute time is added to the sampling time, per 10⁶ samples.
 
+### Part 3d: beyond the chosen refinement (added on 2026-12-08, after the Part 3c test)
+
+Post hoc as well, decided after the Part 3c test results. This part runs on validation only (FMPE seed 0,
+each task). A variant that passes goes to test (the 16 models of Part 3c) only after a separate go. The
+reference is the Part 3c choice: Euler × 64 samples, DLS with 10 steps at λ = 10⁻¹, whose validation
+results Part 3c already wrote. The rules were written here before any Part 3d run.
+
+- **(a) Midpoint × 32 + DLS.** Part 1 found midpoint × 32 better on Err_post but worse on pose, and DLS
+  removes most of the pose error. The midpoint × 32 samples of the Part 1 validation run are drawn again
+  (the script checks they are the same) and refined with the same DLS (10 steps, λ = 10⁻¹). Both solvers
+  start from the same x(0) on the same poses, so the comparison with the reference is paired per pose.
+  **Rule:** it passes on a task if its Err_post is lower than the reference's by more than 2 standard
+  errors and its success at 1 mm / 1° is not lower by more than 2 standard errors. The criterion's
+  5 × 10⁻⁴ tie rule is reported as well.
+- **(b) Diagnosis of the remaining misses.** Descriptive; it decides nothing. On the Euler × 64 samples,
+  every sample that misses 1 mm / 1° after the reference DLS is put in the first class that applies:
+  1. *needs more steps*: 20 more steps of the same DLS (30 in all, clamped) bring it within 1 mm / 1°;
+  2. *solution beyond a limit*: 30 steps of the same DLS without any clamping, from the raw sample, reach
+     1 mm / 1° (the count of those that end outside the limits is reported);
+  3. *stuck at a limit*: a refined joint (`fr3_6d`: any of the 7; `fr3_5d`: joints 1–6) is at its limit;
+  4. *stuck elsewhere*: none of these.
+
+  Also reported, for missed and for successful samples: the smallest singular value of the weighted
+  Jacobian at the refined joints, and whether the raw sample was within 10 mm / 5° and inside the limits.
+- **(c) Limit-aware Levenberg–Marquardt (LM).** From the clamped Euler × 64 samples. Each iteration takes
+  the DLS step dq = J_wᵀ (J_w J_wᵀ + λ² I)⁻¹ e_w with two changes:
+  - a joint at a limit whose step points out of the limits is frozen for that iteration: its Jacobian
+    column is set to zero and the step recomputed;
+  - λ adapts per sample. A step is accepted only if the weighted error ‖e_w‖ falls; λ is then divided by 3.
+    Otherwise the step is rejected and λ is multiplied by 4. λ starts at 10⁻¹ and stays in [10⁻⁴, 10].
+
+  Joints, error, weights, clamping and float64 are those of DLS. LM is scored after 10 and after 30
+  iterations; each iteration evaluates one Jacobian, like a DLS step. As a control, DLS with 30 steps
+  (λ = 10⁻¹) is scored too, so that a gain from more iterations is not credited to LM.
+  **Rule:** a candidate (LM 30, DLS 30) passes on a task if its success at 1 mm / 1° is higher than the
+  reference's by more than 2 standard errors (paired per pose) and its Err_post is not higher by more than
+  2 standard errors. If both pass, LM 30 is chosen only if its success is higher than DLS 30's by more
+  than 2 standard errors; otherwise DLS 30, the simpler one. LM 10 is reported for a comparison at equal
+  iterations and decides nothing.
+- **Test (go given on 2026-12-08, after the validation results).** The chosen refinement runs on the 16
+  models of Part 3c, from the same raw samples. The script checks that they are the same: per-pose median
+  position error and success, against the Part 3c raw result, without scoring them again. It is reported
+  against the Part 3c DLS and against raw, paired per pose. No further rule; adoption is left open, as in
+  Part 3c.
+
 ## How to run
 
 Each stage prints its plan unless `--execute` is given. Finished jobs are skipped, so a stage can be
@@ -204,6 +249,10 @@ restarted. Each stage is followed by its analysis, which writes `metrics/analysi
 .venv\Scripts\python.exe experiments\analyze_fr3_task2.py part3c-val      # writes fr3_task2_part3c_selection.json
 .venv\Scripts\python.exe experiments\run_fr3_task2.py part3c-test --execute
 .venv\Scripts\python.exe experiments\analyze_fr3_task2.py part3c-test
+.venv\Scripts\python.exe experiments\run_fr3_task2.py part3d-val --execute
+.venv\Scripts\python.exe experiments\analyze_fr3_task2.py part3d-val      # writes fr3_task2_part3d_selection.json
+.venv\Scripts\python.exe experiments\run_fr3_task2.py part3d-test --execute   # the refinement chosen on validation
+.venv\Scripts\python.exe experiments\analyze_fr3_task2.py part3d-test
 ```
 
 All result names carry `_t2`, for example `fr3_6d_fr3_6d_fmpe_e300_s0_t2_midpointx32_ls0.5_val.json`, so
@@ -672,6 +721,114 @@ pair, so results with and without refinement should not be compared with each ot
 the Task 1 checkpoints lead the Part 3b fine-tunes on both success rates; Part 3b keeps its lead on
 Err_post.
 
+### Part 3d (post hoc): beyond the chosen refinement
+
+**Validation (FMPE seed 0), run on 2026-12-08.** Full tables: `metrics/analysis/fr3_task2_part3d-val.{md,csv}`;
+diagnosis in `fr3_task2_part3d_diagnosis_{fr3_6d,fr3_5d}.json`; selection in `fr3_task2_part3d_selection.json`.
+The midpoint × 32 raw samples reproduce the Part 1 validation results exactly (difference 0 per pose).
+The Part 3c validation files were not rewritten (same sha256 before and after). Differences are variant −
+reference (Euler × 64 + DLS 10, λ = 10⁻¹), paired per pose, mean ± standard error.
+
+| task | variant | Err_post | Δ Err_post | success 1 mm/1° | Δ success 1 mm/1° | success 10 mm/5° | s per 10⁶ |
+|---|---|---|---|---|---|---|---|
+| fr3_6d | Euler + DLS 10 (reference) | 0.01173 | – | 0.9681 | – | 0.9853 | 15 |
+| fr3_6d | midpoint × 32 + DLS 10 | 0.01148 | −2.4 ± 0.5 × 10⁻⁴ | 0.9674 | −0.0007 ± 0.0002 | 0.9853 | 18 |
+| fr3_6d | Euler + DLS 30 | 0.01157 | −1.6 ± 0.5 × 10⁻⁴ | 0.9738 | +0.0057 ± 0.0005 | 0.9881 | 49 |
+| fr3_6d | Euler + LM 10 | 0.01151 | −2.2 ± 1.1 × 10⁻⁴ | 0.9883 | +0.0202 ± 0.0016 | 0.9959 | 18 |
+| fr3_6d | Euler + LM 30 | 0.01121 | −5.2 ± 2.5 × 10⁻⁴ | 0.9909 | +0.0228 ± 0.0019 | 0.9962 | 48 |
+| fr3_5d | Euler + DLS 10 (reference) | 0.001712 | – | 0.9788 | – | 0.9911 | 15 |
+| fr3_5d | midpoint × 32 + DLS 10 | 0.001638 | −7.4 ± 1.2 × 10⁻⁵ | 0.9782 | −0.0006 ± 0.0002 | 0.9913 | 16 |
+| fr3_5d | Euler + DLS 30 | 0.001693 | −1.9 ± 0.6 × 10⁻⁵ | 0.9824 | +0.0037 ± 0.0003 | 0.9930 | 43 |
+| fr3_5d | Euler + LM 10 | 0.001681 | −3.0 ± 0.8 × 10⁻⁵ | 0.9940 | +0.0152 ± 0.0015 | 0.9975 | 17 |
+| fr3_5d | Euler + LM 30 | 0.001636 | −7.5 ± 2.2 × 10⁻⁵ | 0.9958 | +0.0170 ± 0.0018 | 0.9977 | 45 |
+
+- **(a) Midpoint × 32 + DLS does not pass.** Its Err_post is lower by 2.1 % (`fr3_6d`) and 4.3 % (`fr3_5d`),
+  beyond 2 standard errors (a tie under the 5 × 10⁻⁴ rule). But its success at 1 mm / 1° is lower by
+  0.06–0.07 points, also beyond 2 standard errors, and the rule allows no loss there. The loss is small; the
+  rule is applied as written.
+- **(b) The remaining misses come from the joint limits.** After DLS 10, 3.2 % (`fr3_6d`) and 2.1 %
+  (`fr3_5d`) of the samples miss 1 mm / 1°:
+  - 81–82 % of them reach the target if DLS runs without clamping, and all of these end outside the
+    limits (all but one on `fr3_5d`). Their raw sample was outside the limits too: 90–92 % of the misses
+    started outside, against 1–2 % of the successes. The model put them beyond a limit, near a solution
+    that lies beyond it. Clamping moves them onto the limit, and the DLS step cannot leave it.
+  - 18–19 % only need more steps: DLS 30 reaches them.
+  - Almost none (0.1–0.4 %) is stuck elsewhere. Singularities play no part: the smallest singular value
+    of the weighted Jacobian is the same for misses and successes (median 0.43–0.50).
+- **(c) LM passes, and beats DLS 30.** On equal iterations, LM 10 raises success at 1 mm / 1° by 2.0
+  (`fr3_6d`) and 1.5 points (`fr3_5d`) over DLS 10, at the same cost. LM 30 reaches 0.991 and 0.996 and
+  fixes 71 % (`fr3_6d`) and 80 % (`fr3_5d`) of the DLS misses. It loses 2 samples on each task that DLS had
+  hit. On the "solution beyond a limit" class it fixes 66 % and 76 %. A likely reading, not separated
+  here from the adaptive damping: freezing the joint at its limit lets the other joints move toward a
+  solution inside the limits. LM 30 also lowers Err_post by 4.4 % on both tasks (`fr3_6d`: −5.2 × 10⁻⁴,
+  just beyond the 5 × 10⁻⁴ threshold). LM 30 is above DLS 30 by 1.7 and 1.3 points of success, beyond 2
+  standard errors. DLS 30 passes as well, but adds only 0.6 and 0.4 points.
+- **Cost.** LM 30 takes 45–48 s per 10⁶ samples, against 15 s for DLS 10 and about 300 s for the
+  sampling (+16 % instead of +5 %). LM 10 takes 17–18 s.
+
+**Selection (rules written before the runs): LM 30 for both tasks; midpoint × 32 + DLS stays out.** Per the
+plan, the test (16 models) ran only after a separate go, given on 2026-12-08.
+
+**Test (16 models), run on 2026-12-08 and 2026-12-09.** Full tables:
+`metrics/analysis/fr3_task2_part3d-test.{md,csv}`. LM 30 (λ starting at 10⁻¹) refines the raw samples of
+each model's Part 3c test result. The quick check finds them identical on all 16: per-pose median position
+error differs by 0 and success by less than 10⁻¹⁶. The Part 3c test files were not rewritten (same sha256
+before and after).
+
+LM 30 − DLS 10 (the Part 3c refinement), paired per pose. Ranges are over the 8 checkpoints of each task
+(4 Task 1, 4 Part 3b). Every difference is beyond 2 standard errors unless the cell says otherwise.
+
+| task | Δ success 1 mm/1° (points) | Δ success 10 mm/5° (points) | Δ Err_post | Δ Err_resim | joint-limit viol. | Δ coverage | s per 10⁶ (DLS 10) |
+|---|---|---|---|---|---|---|---|
+| fr3_6d | +2.6 to +3.3 | +1.2 to +1.8 | −3.8 to −5.6 × 10⁻⁴ (−2.6 to −4.8 %); within 2 SE on the two cFMPE | −60 to −64 % | 0 → 0 | +0.0008 to +0.0013 | 47–48 (15) |
+| fr3_5d | +1.7 to +2.1 | +0.8 to +1.0 | −7.0 to −10.1 × 10⁻⁵ (−4.3 to −5.0 %) | −2 to +8 %, within 2 SE on all 8 | 0 → 0 | +0.0004 to +0.0005 | 44–45 (14) |
+
+FMPE, mean ± standard deviation over the three seeds (cFMPE, one seed, in the full tables):
+
+| task | checkpoint | variant | Err_post | success 1 mm/1° | success 10 mm/5° |
+|---|---|---|---|---|---|
+| fr3_6d | Task 1 | DLS 10 | 0.01155 ± 0.00014 | 0.9640 ± 0.0005 | 0.9839 ± 0.0003 |
+| fr3_6d | Task 1 | LM 30 | 0.01105 ± 0.00014 | 0.9900 ± 0.0001 | 0.9962 ± 0.0000 |
+| fr3_6d | Part 3b | DLS 10 | 0.01071 ± 0.00008 | 0.9604 ± 0.0005 | 0.9816 ± 0.0002 |
+| fr3_6d | Part 3b | LM 30 | 0.01021 ± 0.00005 | 0.9884 ± 0.0002 | 0.9954 ± 0.0001 |
+| fr3_5d | Task 1 | DLS 10 | 0.001623 ± 0.000035 | 0.9768 ± 0.0004 | 0.9901 ± 0.0001 |
+| fr3_5d | Task 1 | LM 30 | 0.001552 ± 0.000033 | 0.9944 ± 0.0001 | 0.9977 ± 0.0000 |
+| fr3_5d | Part 3b | DLS 10 | 0.001521 ± 0.000021 | 0.9748 ± 0.0004 | 0.9888 ± 0.0001 |
+| fr3_5d | Part 3b | LM 30 | 0.001448 ± 0.000019 | 0.9937 ± 0.0001 | 0.9973 ± 0.0001 |
+
+- **LM 30 is better than DLS 10 on all 16, as on validation.** Success at 1 mm / 1° goes from 0.95–0.96 to
+  0.984–0.990 (`fr3_6d`) and from 0.97–0.98 to 0.991–0.995 (`fr3_5d`); LM fixes 67–72 % and 71–76 % of the
+  samples DLS 10 left. Success at 10 mm / 5° reaches 0.993–0.996 and 0.996–0.998. The validation figures
+  carry over: FMPE seed 0 reaches 0.991 and 0.996 on validation, 0.990 and 0.994 on test.
+- **Err_post falls further**, by 2.6–4.8 % (`fr3_6d`) and 4.3–5.0 % (`fr3_5d`) below DLS 10. The drop is
+  beyond 2 standard errors on 14 of 16; the two `fr3_6d` cFMPE are within (−4.2 and −3.8 ± 2.2 × 10⁻⁴). On
+  `fr3_6d` it lies at the 5 × 10⁻⁴ tie threshold, beyond it on four of eight; on `fr3_5d` it is a tie under
+  the threshold. Against the raw samples, LM 30 lowers Err_post by 14–16 % (`fr3_6d`) and 7–9 % (`fr3_5d`).
+- **The tail of the pose error closes.** After DLS 10 the 95th percentile of the position error was
+  0.09–0.36 mm (`fr3_6d`) and 0.02–0.06 mm (`fr3_5d`); after LM 30 it is below 10⁻¹² mm on all 16. Err_resim,
+  which the far-off samples dominate, falls by 60–64 % on `fr3_6d` and does not change on `fr3_5d`.
+  Joint-limit violations stay at 0, and coverage rises slightly.
+- **What is left.** After LM 30, 1.0–1.6 % of the samples (`fr3_6d`) and 0.5–0.9 % (`fr3_5d`) still miss
+  1 mm / 1°; 0.4–0.7 % and 0.2–0.4 % miss 10 mm / 5°.
+- **Time.** LM 30 takes 47–48 s (`fr3_6d`) and 44–45 s (`fr3_5d`) per 10⁶ samples, three times DLS 10. That
+  adds 15–16 % to the 297–314 s of drawing the samples, against 5 % for DLS 10.
+- **Part 3b against Task 1** (fine-tune − its checkpoint, paired per pose). Under LM 30, Part 3b's loss in
+  success shrinks to less than half but stays beyond 2 standard errors on all eight:
+  - at 1 mm / 1°, `fr3_6d` FMPE −0.15 to −0.16 points (cFMPE −0.30), against −0.33 to −0.39 (−0.70) after
+    DLS 10; `fr3_5d` FMPE −0.06 to −0.07 (cFMPE −0.13), against −0.20 to −0.22 (−0.35);
+  - at 10 mm / 5°, `fr3_6d` FMPE −0.08 (cFMPE −0.15) and `fr3_5d` FMPE −0.04 (cFMPE −0.07).
+  
+  Its gain on Err_post does not change (`fr3_6d` −0.7 to −1.4 × 10⁻³, `fr3_5d` −0.9 to −2.0 × 10⁻⁴).
+
+**Conclusion for Part 3d.** Midpoint × 32 + DLS fails its rule: its Err_post gain costs a small loss in
+success. Most samples DLS misses were drawn beyond a joint limit, near a solution that lies beyond it.
+Limit-aware LM with 30 iterations, chosen on validation, is better than DLS 10 on all 16 test checkpoints:
+98.4–99.5 % of the samples within 1 mm / 1°, Err_post a further 3–5 % lower, no joint-limit violations. It
+costs three times as much as DLS 10, 15–16 % of the sampling time. Like Part 3c, this is post-processing:
+its metrics score the model together with the solver, and adoption is left open. Under LM 30 the Task 1
+checkpoints still lead the Part 3b fine-tunes on both success rates, by less than half the margin they had
+after DLS 10. Part 3b keeps its lead on Err_post.
+
 ## Summary
 
 | criterion | question | result | benchmark setting |
@@ -681,10 +838,12 @@ Err_post.
 | 3 | a few more optimisation steps, own data | no gain on Err_post, slightly worse pose | Task 1 checkpoints |
 | 3b (post hoc) | the same, on new data | Err_post 5–8 % lower on all 8 test checkpoints, typical sample closer; wider tail (Err_resim, success at 10 mm / 5°, joint limits) | open: a decision for the benchmark |
 | 3c (post hoc) | refine the samples: clamp to the joint limits; 10 DLS steps | clamp: no joint-limit violations, success at 10 mm / 5° +1.8–2.7 points, Err_post unchanged; DLS: success at 1 mm / 1° from 0.08–0.19 to 0.95–0.98, Err_post 11–13 % (`fr3_6d`) and 3–4 % (`fr3_5d`) lower on all 16, about 5 % more time | open: post-processing, reported apart from the raw samples |
+| 3d (post hoc) | beyond DLS 10: midpoint + DLS; why samples miss; limit-aware LM | midpoint + DLS fails (success 0.06–0.07 points lower on validation); most DLS misses sit at a joint limit near a solution beyond it; LM 30 on all 16: success at 1 mm / 1° 0.984–0.995 (+1.7 to +3.3 points over DLS 10), Err_post a further 3–5 % lower (within 2 SE on the two `fr3_6d` cFMPE), 15–16 % more time than the sampling alone | open: post-processing, as 3c |
 
 Criteria 1–3 do not change the benchmark's setting. Part 3b is the only change in Task 2 that improves
 the models themselves on the primary metric. It shows that the 3M models are limited by their fixed
 training set. Part 3c leaves the models unchanged and refines their samples: ten DLS steps put almost every
-sample on its target and lower Err_post on all 16 checkpoints. Whether to adopt the fine-tuned checkpoints,
+sample on its target and lower Err_post on all 16 checkpoints. Part 3d's limit-aware LM goes further: with
+30 iterations, 98–99.5 % of the samples land within 1 mm / 1°, and Err_post falls a little more. Whether to adopt the fine-tuned checkpoints,
 to train with new data from the start, or to report refined samples next to the raw ones is left to the
 benchmark owners.

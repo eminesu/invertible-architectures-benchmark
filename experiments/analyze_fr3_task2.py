@@ -11,6 +11,8 @@ docs/reports/2026-12-06_fr3-task2-sampling.md, fixed before any run).
     .venv/Scripts/python.exe experiments/analyze_fr3_task2.py part3b-test
     .venv/Scripts/python.exe experiments/analyze_fr3_task2.py part3c-val    # writes the Part 3c selection
     .venv/Scripts/python.exe experiments/analyze_fr3_task2.py part3c-test
+    .venv/Scripts/python.exe experiments/analyze_fr3_task2.py part3d-val    # writes the Part 3d selection
+    .venv/Scripts/python.exe experiments/analyze_fr3_task2.py part3d-test
 
 Every comparison is paired: both results score the same poses from the same x(0) draws (evaluation seed
 0), and the per-pose differences give a mean and its standard error. A difference counts when it is more
@@ -31,11 +33,12 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from experiments.finetune_fmpe import finetune_name
-from experiments.run_fr3_task2 import (ALL, CFMPE_TAG, DECISION, DLS_DAMPINGS, DLS_STEPS, FAMILIES, FRESH_SETTINGS,
-                                       FT_EPOCHS, FT_LRS, LATENTS, OUT, RES, RUNS, SEED0, SELECTION, SELECTION3,
-                                       SELECTION3B, SELECTION3C, SOLVERS, TAIL_RADIUS, TASKS, calibration_stem,
-                                       checkpoints, family_of, fresh_runs, refine_stem, refine_tag, result_stem,
-                                       tail_stem, task_of)
+from experiments.run_fr3_task2 import (ALL, CFMPE_TAG, DECISION, DLS_DAMPINGS, DLS_MORE, DLS_STEPS, FAMILIES,
+                                       FRESH_SETTINGS, FT_EPOCHS, FT_LRS, LATENTS, LM_DAMPING, LM_STEPS, MIDPOINT, OUT,
+                                       RES, RUNS, SEED0, SELECTION, SELECTION3, SELECTION3B, SELECTION3C, SELECTION3D,
+                                       SOLVERS, TAIL_RADIUS, TASKS, calibration_stem, checkpoints, diagnosis_path,
+                                       family_of, fresh_runs, lm_tag, refine_stem, refine_tag, result_stem, tail_stem,
+                                       task_of)
 
 CRITERION_TIE = 5e-4  # the criterion's oracle noise on Err_post
 Z = 2.0               # standard errors for a paired difference to count
@@ -690,7 +693,9 @@ def raw_check_line(run, summary):
     c = summary.get('raw_check')
     if not c or not c.get('found'):
         return f'{run}: no reference result to check the raw samples against'
-    return (f"{run}: raw vs {c['reference']}: largest per-pose difference Err_post {c['max_abs_diff_err_post_per_pose']:.2g}, "
+    ep = (f"Err_post {c['max_abs_diff_err_post_per_pose']:.2g}, " if 'max_abs_diff_err_post_per_pose' in c
+          else '(quick check, Err_post not rescored) ')
+    return (f"{run}: raw vs {c['reference']}: largest per-pose difference {ep}"
             f"median position {c['max_abs_diff_pos_median_per_pose_mm']:.2g} mm; success 1 mm/1° "
             f"{c['diff_success_1mm_1deg']:+.2g}")
 
@@ -831,11 +836,241 @@ def part3c_test(solver):
     write('part3c-test', blocks, records)
 
 
+# ---------------------------------------------------------------- Part 3d: beyond the chosen refinement
+
+def midpoint_passes(c):
+    """Part 3d (a) rule. c: paired differences (midpoint x 32 + DLS) - (Euler x 64 + DLS), compare3c. Passes
+    if Err_post is lower by more than 2 standard errors and success at 1 mm / 1 deg is not lower by more
+    than 2 standard errors."""
+    e, s = c['err_post'], c['succ1']
+    return bool(e['counts'] and e['mean'] < 0 and not (s['counts'] and s['mean'] < 0))
+
+
+def refinement_passes(c):
+    """Part 3d (c): a candidate passes if its success at 1 mm / 1 deg is higher than the reference's by more
+    than 2 standard errors and its Err_post is not higher by more than 2 standard errors."""
+    e, s = c['succ1'], c['err_post']
+    return bool(e['counts'] and e['mean'] > 0 and not (s['counts'] and s['mean'] > 0))
+
+
+def choose_refinement(c_dls, c_lm, c_lm_vs_dls):
+    """Part 3d (c) rule. c_dls, c_lm: DLS 30 and LM 30 - the reference DLS; c_lm_vs_dls: LM 30 - DLS 30
+    (paired). If both pass, LM 30 only if its success is higher than DLS 30's by more than 2 standard
+    errors, else DLS 30 (the simpler one); if one passes, that one; else none (the reference stays)."""
+    dls_ok, lm_ok = refinement_passes(c_dls), refinement_passes(c_lm)
+    if dls_ok and lm_ok:
+        s = c_lm_vs_dls['succ1']
+        return 'LM 30' if s['counts'] and s['mean'] > 0 else 'DLS 30'
+    return 'LM 30' if lm_ok else 'DLS 30' if dls_ok else None
+
+
+def part3d_val(solver):
+    sel3c = json.loads(SELECTION3C.read_text(encoding='utf-8'))
+    if sel3c['solver'] != solver:
+        raise SystemExit(f"the Part 3c selection was made at {sel3c['solver']}, not {solver}")
+    blocks = [f'## Part 3d, validation: beyond the Part 3c refinement, FMPE seed 0, evaluation seed 0',
+              'Reference: the Part 3c choice (Euler × 64, DLS with the chosen steps and λ). Differences are '
+              'variant − reference, per pose, mean ± standard error (better/worse: beyond 2 standard errors). Times '
+              'are per 10⁶ samples.']
+    records, missing, selection = [], [], {}
+    keys = ('err_post', 'err_resim', 'pos_median_mm', 'pos_p95_mm', 'ang_median_deg', 'success_1mm_1deg',
+            'success_10mm_5deg', 'joint_limit_violation', 'coverage_mean', 'refine_seconds_per_1e6')
+    for task in TASKS:
+        run = checkpoints('fmpe', task)[0]
+        k, lam = sel3c['tasks'][task]['steps'], sel3c['tasks'][task]['damping']
+        ref_label = f'Euler × 64 + DLS {k} (reference)'
+        items = [('Euler × 64, raw', solver, refine_tag(raw=True)), (ref_label, solver, refine_tag(k, lam)),
+                 ('midpoint × 32, raw', MIDPOINT, refine_tag(raw=True)),
+                 (f'midpoint × 32 + DLS {k}', MIDPOINT, refine_tag(k, lam)),
+                 (f'Euler × 64 + DLS {DLS_MORE}', solver, refine_tag(DLS_MORE, lam))] + \
+                [(f'Euler × 64 + LM {s}', solver, lm_tag(s, LM_DAMPING)) for s in LM_STEPS]
+        loaded = {}
+        for label, sv, v in items:
+            res = load(refine_stem(run, sv, v, 'val'))
+            if res is None:
+                missing.append(f'{task}: {label}')
+            else:
+                loaded[label] = res
+        if ref_label not in loaded:
+            continue
+        ref = loaded[ref_label]
+        blocks.append(f'### {LABEL["fmpe"]}, {task}, seed 0')
+        if 'midpoint × 32, raw' in loaded:
+            blocks.append(raw_check_line(run, loaded['midpoint × 32, raw'][0]))
+        table, comps = [], {}
+        for label, sv, v in items:
+            if label not in loaded:
+                continue
+            m = flat3c(loaded[label][0])
+            c = None if label == ref_label else compare3c(ref, loaded[label])
+            comps[label] = c
+            table.append([label] + [m[key] for key in keys] + (
+                ['–'] * 4 if c is None else [cell3c(c['err_post'], 'err_post'), criterion_verdict(c['err_post']['mean']),
+                                             cell3c(c['succ1'], 'succ1'), cell3c(c['succ10'], 'succ10')]))
+            records.append({'split': 'val', 'family': 'fmpe', 'task': task, 'seed': 0, 'run': run, 'variant': label,
+                            'solver': sv, **m, **(diff3c_fields(c) if c else {})})
+        blocks.append(md_table(['variant', 'Err_post', 'Err_resim', 'pos. median (mm)', 'pos. p95 (mm)',
+                                'rot./axis median (°)', 'success 1 mm/1°', 'success 10 mm/5°', 'joint-limit viol.',
+                                'coverage', 'refinement s per 10⁶', 'Δ Err_post', 'tie rule (5 × 10⁻⁴)',
+                                'Δ success 1 mm/1°', 'Δ success 10 mm/5°'], table))
+        mid, d30, l30 = f'midpoint × 32 + DLS {k}', f'Euler × 64 + DLS {DLS_MORE}', f'Euler × 64 + LM {max(LM_STEPS)}'
+        if all(x in loaded for x in (mid, d30, l30)):
+            c_lm_vs_dls = compare3c(loaded[d30], loaded[l30])
+            choice = choose_refinement(comps[d30], comps[l30], c_lm_vs_dls)
+            selection[task] = {
+                'reference': {'solver': solver, 'steps': k, 'damping': lam},
+                'midpoint_dls': {'passes': midpoint_passes(comps[mid]), 'd_err_post': comps[mid]['err_post'],
+                                 'd_success_1mm_1deg': comps[mid]['succ1'],
+                                 'tie_rule': criterion_verdict(comps[mid]['err_post']['mean'])},
+                'dls30': {'passes': refinement_passes(comps[d30]), 'd_success_1mm_1deg': comps[d30]['succ1'],
+                          'd_err_post': comps[d30]['err_post']},
+                'lm30': {'passes': refinement_passes(comps[l30]), 'd_success_1mm_1deg': comps[l30]['succ1'],
+                         'd_err_post': comps[l30]['err_post'], 'd_success_vs_dls30': c_lm_vs_dls['succ1']},
+                'refinement_choice': choice}
+            blocks.append(f"LM {max(LM_STEPS)} − DLS {DLS_MORE}, paired: success 1 mm/1° "
+                          f"{cell3c(c_lm_vs_dls['succ1'], 'succ1')}, Err_post {cell3c(c_lm_vs_dls['err_post'], 'err_post')}")
+        diag_path = diagnosis_path(task)
+        if diag_path.exists():
+            dg = json.loads(diag_path.read_text(encoding='utf-8'))
+            blocks.append(f"Diagnosis ({dg['n_samples']} samples): {dg['n_miss']} miss 1 mm/1° after DLS "
+                          f"{dg['reference']['steps']} ({100 * dg['miss_fraction']:.2f} %). LM {dg['lm_iterations']} "
+                          f"fixes {dg['lm_fixes']} of them and loses {dg['lm_breaks']} the DLS had.")
+            blocks.append(md_table(['class', 'samples', '% of misses', '% of all samples', f"fixed by LM {dg['lm_iterations']}"],
+                                   [[c['class'] + (f" ({c['n_ending_outside_the_limits']} end outside the limits)"
+                                                   if 'n_ending_outside_the_limits' in c else ''),
+                                     c['n'], f"{100 * c['frac_of_misses']:.1f}", f"{100 * c['frac_of_samples']:.2f}",
+                                     c['fixed_by_lm']] for c in dg['classes']]))
+            sv_m, sv_s = dg['smallest_singular_value']['misses'], dg['smallest_singular_value']['successes']
+            rs = dg['raw_start']
+            lines = []
+            if sv_m:
+                lines.append(f"smallest singular value of J_w: misses median {sv_m['median']:.3g} "
+                             f"(< 0.01: {100 * sv_m['frac_below_0.01']:.1f} %), successes median {sv_s['median']:.3g} "
+                             f"(< 0.01: {100 * sv_s['frac_below_0.01']:.1f} %)")
+                lines.append(f"raw sample within 10 mm/5°: misses {100 * rs['misses']['within_10mm_5deg']:.1f} %, "
+                             f"successes {100 * rs['successes']['within_10mm_5deg']:.1f} %; inside the limits: misses "
+                             f"{100 * rs['misses']['inside_limits']:.1f} %, successes {100 * rs['successes']['inside_limits']:.1f} %")
+            at = {j: v for j, v in dg['misses_at_limit_per_joint'].items() if v['lower'] or v['upper']}
+            lines.append('misses at a limit, per joint: ' + (', '.join(f"{j} {v['lower']} lower / {v['upper']} upper"
+                                                                      for j, v in at.items()) or 'none'))
+            mp = dg['misses_per_pose']
+            lines.append(f"misses spread over {mp['poses_with_any']} of {mp['n_poses']} poses (largest share in one "
+                         f"pose {100 * mp['max']:.1f} %)")
+            blocks.append('\n'.join(f'- {ln}' for ln in lines))
+        else:
+            missing.append(f'{task}: diagnosis')
+    if missing:
+        blocks.append('Missing (not run yet): ' + ', '.join(missing))
+    if selection and len(selection) == len(TASKS):
+        SELECTION3D.write_text(json.dumps({'solver': solver, 'tasks': selection, 'rules': {
+            'midpoint': midpoint_passes.__doc__, 'refinement': choose_refinement.__doc__}}, indent=2), encoding='utf-8')
+        blocks.append('**Rules (written before the runs)**, result written to ' + SELECTION3D.name + ':')
+        blocks.append(md_table(['task', 'midpoint × 32 + DLS', 'tie rule', 'DLS 30', 'LM 30', 'to test'],
+                               [[t, 'passes' if s['midpoint_dls']['passes'] else 'does not pass',
+                                 s['midpoint_dls']['tie_rule'], 'passes' if s['dls30']['passes'] else 'does not pass',
+                                 'passes' if s['lm30']['passes'] else 'does not pass',
+                                 ', '.join(x for x in (['midpoint × 32 + DLS'] if s['midpoint_dls']['passes'] else [])
+                                           + ([s['refinement_choice']] if s['refinement_choice'] else [])) or 'nothing']
+                                for t, s in selection.items()]))
+    write('part3d-val', blocks, records)
+
+
+def part3d_test(solver):
+    from experiments.run_fr3_task2 import choice_variant
+    sel3c = json.loads(SELECTION3C.read_text(encoding='utf-8'))
+    sel3d = json.loads(SELECTION3D.read_text(encoding='utf-8'))
+    if sel3d['solver'] != solver:
+        raise SystemExit(f"the Part 3d selection was made at {sel3d['solver']}, not {solver}")
+    blocks = [f'## Part 3d, test: the refinement chosen on validation, {solver}, evaluation seed 0',
+              'Each model\'s variants score the same samples: the raw samples of its Part 3c test result (checked '
+              'per pose, not rescored). Differences are per pose, mean ± standard error (better/worse: beyond 2 '
+              'standard errors). Times are per 10⁶ samples.']
+    records, missing = [], []
+    for task in TASKS:
+        s3d = sel3d['tasks'][task]
+        if s3d['refinement_choice'] is None:
+            blocks.append(f'### {task}: nothing passed on validation; the Part 3c DLS stays')
+            continue
+        k, lam = sel3c['tasks'][task]['steps'], sel3c['tasks'][task]['damping']
+        v_ref = refine_tag(k, lam)
+        _, v_new = choice_variant(s3d['refinement_choice'], lam)
+        new = s3d['refinement_choice']
+        names = {'_raw': 'raw', v_ref: f'DLS {k}', v_new: new}
+        blocks.append(f'### {task}: {new} against the Part 3c DLS {k} (λ = {lam:g})')
+        base_runs = [r for f in FAMILIES for r in checkpoints(f, task)]
+        fresh = dict(zip(base_runs, fresh_runs(task, SELECTION3B))) if SELECTION3B.exists() else {}
+        metric_rows, diff_rows, checks, loaded = [], [], [], {}
+        for run in base_runs + list(fresh.values()):
+            origin = 'Part 3b' if run in fresh.values() else 'Task 1'
+            res = {v: load(refine_stem(run, solver, v, 'test')) for v in names}
+            if any(r is None for r in res.values()):
+                missing.append(run)
+                continue
+            loaded[run] = res
+            checks.append(raw_check_line(run, res[v_new][0]))
+            family = family_of(run)
+            for v, r in res.items():
+                m = flat3c(r[0])
+                metric_rows.append([LABEL[family], seed_of(run), origin, names[v]] + [m[key] for key in C_METRICS])
+                rec = {'split': 'test', 'family': family, 'task': task, 'seed': seed_of(run), 'run': run,
+                       'origin': origin, 'variant': names[v], **m}
+                if v != '_raw':
+                    rec.update(diff3c_fields(compare3c(res['_raw'], r)))
+                if v == v_new:
+                    c = compare3c(res[v_ref], r)
+                    rec.update(diff3c_fields(c, 'dref'))
+                    diff_rows.append([LABEL[family], seed_of(run), origin] + [cell3c(c[key], key) for key in C_KEYS])
+                records.append(rec)
+        blocks.append('\n'.join(f'- {line}' for line in checks))
+        blocks.append(md_table(['model', 'seed', 'checkpoint', 'variant'] + C_HEADERS, metric_rows))
+        blocks.append(f'{new} − DLS {k}, paired per pose:')
+        blocks.append(md_table(['model', 'seed', 'checkpoint', 'Δ Err_post', 'Δ Err_resim', 'Δ median pos. (mm)',
+                                'Δ median rot./axis (°)', 'Δ success 1 mm/1°', 'Δ success 10 mm/5°',
+                                'Δ joint-limit viol.', 'Δ coverage'], diff_rows))
+        cross = []
+        for run, ft in fresh.items():
+            if run not in loaded or ft not in loaded:
+                continue
+            row = [LABEL[family_of(run)], seed_of(run)]
+            rec = {'split': 'test', 'family': family_of(run), 'task': task, 'seed': seed_of(run), 'run': ft,
+                   'origin': 'Part 3b − Task 1', 'variant': 'cross'}
+            for v in (v_ref, v_new):
+                c = compare3c(loaded[run][v], loaded[ft][v])
+                row += [cell3c(c['succ1'], 'succ1'), cell3c(c['succ10'], 'succ10'), cell3c(c['err_post'], 'err_post')]
+                rec.update(diff3c_fields(c, 'd3b_' + ('DLS' if v == v_ref else 'new')))
+            records.append(rec)
+            cross.append(row)
+        if cross:
+            blocks.append('Part 3b fine-tune − its Task 1 checkpoint, each with the same refinement (paired per pose):')
+            blocks.append(md_table(['model', 'seed'] + [f'{names[v]}: Δ {t}' for v in (v_ref, v_new)
+                                                         for t in ('success 1 mm/1°', 'success 10 mm/5°', 'Err_post')],
+                                   cross))
+        fmpe = [r for r in loaded if family_of(r) == 'fmpe']
+        summary = []
+        for origin, runs in (('Task 1', [r for r in fmpe if r not in fresh.values()]),
+                             ('Part 3b', [r for r in fmpe if r in fresh.values()])):
+            if len(runs) != 3:
+                continue
+            for v in names:
+                ms = [flat3c(loaded[r][v][0]) for r in runs]
+                summary.append([origin, names[v]] + [
+                    f'{np.mean([m[key] for m in ms]):.4g} ± {np.std([m[key] for m in ms], ddof=1):.2g}'
+                    for key in ('err_post', 'success_1mm_1deg', 'success_10mm_5deg', 'coverage_mean',
+                                'refine_seconds_per_1e6')])
+        if summary:
+            blocks.append(f'{LABEL["fmpe"]}, {task}: mean ± standard deviation over the 3 seeds')
+            blocks.append(md_table(['checkpoint', 'variant', 'Err_post', 'success 1 mm/1°', 'success 10 mm/5°',
+                                    'coverage', 'refinement s per 10⁶'], summary))
+    if missing:
+        blocks.append('Missing (not run yet): ' + ', '.join(missing))
+    write('part3d-test', blocks, records)
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('stage', choices=['part1-val', 'part1-test', 'part2-val', 'part2-tail', 'part2-test',
                                      'part3-grid', 'part3-test', 'part3b-val', 'part3b-test', 'part3c-val',
-                                     'part3c-test'])
+                                     'part3c-test', 'part3d-val', 'part3d-test'])
     p.add_argument('--solver', default=None, help='Parts 2 and 3: default the Part 1 decision')
     args = p.parse_args(argv)
     if args.stage.startswith('part1'):
@@ -858,6 +1093,14 @@ def main(argv=None):
         if not SELECTION3C.exists():
             p.error(f'no selection yet ({SELECTION3C.name}); run the part3c-val analysis first')
         part3c_test(solver)
+    elif args.stage == 'part3d-val':
+        if not SELECTION3C.exists():
+            p.error(f'no selection yet ({SELECTION3C.name}); run the part3c-val analysis first')
+        part3d_val(solver)
+    elif args.stage == 'part3d-test':
+        if not SELECTION3D.exists():
+            p.error(f'no selection yet ({SELECTION3D.name}); run the part3d-val analysis first')
+        part3d_test(solver)
     else:
         path, before = (SELECTION3, 'part3-grid') if args.stage == 'part3-test' else (SELECTION3B, 'part3b-val')
         if not path.exists():

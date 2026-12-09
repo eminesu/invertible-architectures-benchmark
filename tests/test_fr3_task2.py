@@ -619,3 +619,249 @@ def test_parallel_err_post_gives_the_same_values_as_metrics_evaluate():
         par.reset()
         y = x + 1.0                                   # new samples after a reset: recomputed, not cached
         assert np.array_equal(par(y, gt)[0], err_post(y, gt)[0])
+
+
+# ---------------------------------------------------------------- Part 3d: beyond the chosen refinement
+
+def _cost(task, x, y):
+    n = x.shape[1]
+    _, e = REF.weighted_system(task, x.reshape(-1, 7), np.repeat(y, n, axis=0))
+    return (e * e).sum(1)
+
+
+@pytest.mark.parametrize('task', ['6d', '5d'])
+def test_shared_system_gives_exactly_the_dls_step(task):
+    q, y, rng = _solutions(task, n=200)
+    qt = torch.as_tensor(q + 0.05 * rng.randn(*q.shape))
+    yt = torch.as_tensor(y)
+    t = REF._targets(task, yt)
+    Jw, e = REF._system(task, qt, t)
+    via_system = REF._apply(task, qt, REF._solve(Jw, e, 0.1))
+    if task == '6d':
+        direct = REF._step_6d(qt, t['p_t'], t['R_t'], 0.1)
+    else:
+        direct = REF._step_5d(qt, t['p_t'], t['a_t'], t['u1'], t['u2'], 0.1)
+    assert torch.equal(via_system, direct)
+    per_sample = REF._apply(task, qt, REF._solve(Jw, e, torch.full((len(qt),), 0.1, dtype=qt.dtype)))
+    assert torch.allclose(per_sample, direct, rtol=0, atol=1e-12)
+
+
+@pytest.mark.parametrize('task', ['6d', '5d'])
+def test_lm_brings_perturbed_solutions_to_the_target_and_never_raises_the_error(task):
+    q, y, rng = _solutions(task)
+    noisy = q + 0.05 * rng.randn(*q.shape)
+    if task == '5d':
+        noisy[:, 6] = q[:, 6]
+    out, seconds, rate = REF.lm(task, noisy[:, None], y, [0, 1, 10, 30], 0.1)
+    pos, ang = pose_errors(task, out[30], y)
+    assert np.median(pos) < 1e-6 and np.median(ang) < 1e-6
+    assert np.quantile(pos, 0.99) < 0.05 and np.quantile(ang, 0.99) < 0.05
+    costs = [_cost(task, out[k], y) for k in (0, 1, 10, 30)]
+    assert all((b <= a).all() for a, b in zip(costs, costs[1:]))    # accepted steps only
+    assert all(not joint_limit_violations(v).any() for v in out.values())
+    assert seconds[0] <= seconds[1] <= seconds[10] <= seconds[30] and 0 < rate[30] <= 1
+    if task == '5d':
+        assert np.array_equal(out[30][:, 0, 6], REF.clamp(noisy)[:, 6])
+    dls_out, _ = REF.dls(task, noisy[:, None], y, [10], 0.1)        # LM 10 is at least as close as DLS 10 here
+    assert np.median(pose_errors(task, out[10], y)[0]) <= np.median(pose_errors(task, dls_out[10], y)[0]) + 1e-9
+
+
+@pytest.mark.parametrize('task', ['6d', '5d'])
+def test_lm_does_not_move_exact_solutions(task):
+    q, y, _ = _solutions(task, n=100)
+    out, _, _ = REF.lm(task, q[:, None], y, [5], 0.1)
+    assert np.abs(out[5][:, 0] - q).max() < 1e-9
+
+
+def test_lm_keeps_the_limits_and_freezes_a_joint_pushed_out_of_them():
+    lo, hi = KIN.joint_limits()
+    q, _, rng = _solutions('6d', n=60)
+    q[:, 3] = hi[3] + 0.2                             # the target's only nearby solution is beyond joint 4's limit
+    p, R_ = KIN.fk(torch.as_tensor(q))
+    y = KIN.encode(p, R_, '6d').numpy()
+    start = q + 0.01 * rng.randn(*q.shape)
+    out, _, _ = REF.lm('6d', start[:, None], y, [0, 30], 0.1)
+    assert not joint_limit_violations(out[30]).any()
+    assert (_cost('6d', out[30], y) <= _cost('6d', out[0], y)).all()
+    assert np.mean(out[30][:, 0, 3] == hi[3]) > 0.9      # joint 4 stays at its limit
+    assert REF.at_limit('6d', out[30][:, 0]).mean() > 0.9
+    free, _ = REF.dls('6d', q[:, None], y, [5], 0.1, clamped=False)   # unclamped: stays at the outside solution
+    assert np.abs(free[5][:, 0] - q).max() < 1e-9 and joint_limit_violations(free[5]).all()
+
+
+def test_at_limit_looks_only_at_the_refined_joints():
+    lo, hi = KIN.joint_limits()
+    mid = (lo + hi) / 2
+    q = np.stack([mid, mid, mid])
+    q[1, 6] = hi[6]                                    # joint 7: refined on 6d only
+    q[2, 0] = lo[0]
+    assert REF.at_limit('6d', q).tolist() == [False, True, True]
+    assert REF.at_limit('5d', q).tolist() == [False, False, True]
+
+
+def test_diagnosis_classes_take_the_first_that_applies():
+    from experiments.diagnose_refine_fr3_task2 import CLASSES, classify
+    miss = np.array([True, True, True, True, True, False])
+    more = np.array([True, False, False, False, True, True])
+    free = np.array([True, True, False, False, False, False])
+    lim = np.array([True, True, True, False, False, True])
+    assert classify(miss, more, free, lim).tolist() == [0, 1, 2, 3, 0, -1] and len(CLASSES) == 4
+
+
+def test_part3d_plans_and_names(monkeypatch, tmp_path):
+    import json
+    monkeypatch.setattr('experiments.run_fr3_task2.subprocess.run', lambda *a, **k: pytest.fail('must not run'))
+    monkeypatch.setattr(R, 'RES', tmp_path / 'results')
+    monkeypatch.setattr(R, 'OUT', tmp_path / 'analysis')       # the diagnosis files go there
+    sel3c = tmp_path / 'sel3c.json'
+    monkeypatch.setattr(R, 'SELECTION3C', sel3c)
+    sel3c.write_text(json.dumps({'solver': 'euler:64', 'tasks': {t: {'steps': 10, 'damping': 0.1} for t in R.TASKS}}))
+    val = R.main(['part3d-val', '--solver', 'euler:64'])
+    assert len(val) == 6 and {c[3] for c in val} == {'fr3_6d_fmpe_e300_s0', 'fr3_5d_fmpe_e300_s0'}
+    mid = [c for c in val if '--solver' in c and c[c.index('--solver') + 1] == 'midpoint:32']
+    assert len(mid) == 2
+    for c in mid:
+        assert c[c.index('--reference') + 1] == R.result_stem(c[3], 'midpoint:32', 'scale1.0', 'val')
+        assert '--keep-existing' in c and c[c.index('--steps') + 1] == '10' and '--lm-steps' not in c
+    lm = [c for c in val if '--lm-steps' in c and c[2] == 'experiments/refine_fr3_task2.py']
+    assert len(lm) == 2
+    for c in lm:
+        assert c[c.index('--steps') + 1] == '30' and c[c.index('--lm-steps') + 1:c.index('--lm-steps') + 3] == ['10', '30']
+        assert c[c.index('--solver') + 1] == 'euler:64' and '--keep-existing' in c
+        assert c[c.index('--reference') + 1] == R.result_stem(c[3], 'euler:64', 'scale1.0', 'val')
+    diag = [c for c in val if c[2].endswith('diagnose_refine_fr3_task2.py')]
+    assert len(diag) == 2 and all(c[c.index('--out') + 1].endswith(f'part3d_diagnosis_{c[3][:6]}.json') for c in diag)
+    outs = [p.name for _, o in R.jobs('part3d-val', 'euler:64', json.loads(sel3c.read_text())) for p, _ in o]
+    assert 'fr3_6d_fr3_6d_fmpe_e300_s0_t2_midpointx32_dls10_lam0.1_val.json' in outs
+    assert 'fr3_5d_fr3_5d_fmpe_e300_s0_t2_eulerx64_lm30_lam0.1_val.json' in outs
+    assert 'fr3_6d_fr3_6d_fmpe_e300_s0_t2_eulerx64_dls30_lam0.1_val.json' in outs
+    assert not any(n.endswith(('_eulerx64_raw_val.json', '_eulerx64_clamp_val.json', '_eulerx64_dls10_lam0.1_val.json'))
+                   for n in outs)                       # Part 3c's own files are not outputs of Part 3d
+
+
+def test_part3d_rules():
+    def d(mean, se=0.01):
+        return {'mean': mean, 'se': se, 'counts': abs(mean) > 2 * se}
+
+    def c(succ1, err_post):
+        return {'succ1': d(succ1), 'err_post': d(err_post)}
+    assert A.midpoint_passes(c(0.0, -0.05)) and not A.midpoint_passes(c(-0.05, -0.05))
+    assert not A.midpoint_passes(c(0.0, -0.01))                          # Err_post gain within noise
+    assert A.refinement_passes(c(0.05, 0.0)) and not A.refinement_passes(c(0.05, 0.05))
+    assert not A.refinement_passes(c(0.01, 0.0))
+    assert A.choose_refinement(c(0.05, 0), c(0.08, 0), c(0.03, 0)) == 'LM 30'
+    assert A.choose_refinement(c(0.05, 0), c(0.06, 0), c(0.01, 0)) == 'DLS 30'     # LM within noise of DLS 30
+    assert A.choose_refinement(c(0.0, 0), c(0.06, 0), c(0.06, 0)) == 'LM 30'
+    assert A.choose_refinement(c(0.05, 0), c(0.0, 0), c(-0.05, 0)) == 'DLS 30'
+    assert A.choose_refinement(c(0.0, 0), c(0.0, 0), c(0.0, 0)) is None
+
+
+def test_part3d_analysis_end_to_end_on_synthetic_results(monkeypatch, tmp_path):
+    import json
+    res, out = tmp_path / 'results', tmp_path / 'analysis'
+    out.mkdir()
+    for name, value in (('RES', res), ('OUT', out), ('SELECTION3C', out / 'sel3c.json'),
+                        ('SELECTION3D', out / 'sel3d.json'),
+                        ('diagnosis_path', lambda task: out / f'diag_{task}.json')):
+        monkeypatch.setattr(A, name, value)
+    solver = 'euler:64'
+    A.SELECTION3C.write_text(json.dumps({'solver': solver, 'tasks': {t: {'steps': 10, 'damping': 0.1} for t in R.TASKS}}))
+    check = {'found': True, 'reference': 'ref', 'max_abs_diff_err_post_per_pose': 0.0,
+             'max_abs_diff_pos_median_per_pose_mm': 0.0, 'diff_success_1mm_1deg': 0.0}
+    for task in R.TASKS:
+        run = R.checkpoints('fmpe', task)[0]
+        fake_refined(res, R.refine_stem(run, solver, '_raw', 'val'), 0.1)
+        fake_refined(res, R.refine_stem(run, solver, '_dls10_lam0.1', 'val'), 0.96, err_post=0.0117)
+        fake_refined(res, R.refine_stem(run, 'midpoint:32', '_raw', 'val'), 0.05, raw_check=check)
+        fake_refined(res, R.refine_stem(run, 'midpoint:32', '_dls10_lam0.1', 'val'), 0.96, err_post=0.0110)
+        fake_refined(res, R.refine_stem(run, solver, '_dls30_lam0.1', 'val'), 0.97, err_post=0.0117)
+        fake_refined(res, R.refine_stem(run, solver, '_lm10_lam0.1', 'val'), 0.965, err_post=0.0117)
+        fake_refined(res, R.refine_stem(run, solver, '_lm30_lam0.1', 'val'), 0.99, err_post=0.0117)
+        (out / f'diag_{task}.json').write_text(json.dumps({
+            'n_samples': 200000, 'n_miss': 6000, 'miss_fraction': 0.03, 'reference': {'steps': 10},
+            'lm_iterations': 30, 'lm_fixes': 3000, 'lm_breaks': 10,
+            'classes': [{'class': n, 'n': 1500, 'frac_of_misses': 0.25, 'frac_of_samples': 0.0075, 'fixed_by_lm': 700,
+                         **({'n_ending_outside_the_limits': 1400} if i == 1 else {})}
+                        for i, n in enumerate(('needs more steps', 'solution beyond a limit', 'stuck at a limit',
+                                               'stuck elsewhere'))],
+            'smallest_singular_value': {'misses': {'median': 0.05, 'frac_below_0.01': 0.1},
+                                        'successes': {'median': 0.3, 'frac_below_0.01': 0.01}},
+            'raw_start': {'misses': {'within_10mm_5deg': 0.5, 'inside_limits': 0.6},
+                          'successes': {'within_10mm_5deg': 0.97, 'inside_limits': 0.96}},
+            'misses_at_limit_per_joint': {'joint 4': {'lower': 0, 'upper': 900}, 'joint 1': {'lower': 0, 'upper': 0}},
+            'misses_per_pose': {'poses_with_any': 150, 'n_poses': 200, 'max': 0.4}}))
+    A.part3d_val(solver)
+    sel = json.loads(A.SELECTION3D.read_text(encoding='utf-8'))['tasks']
+    for s in sel.values():
+        assert s['midpoint_dls']['passes'] and s['lm30']['passes'] and s['dls30']['passes']
+        assert s['refinement_choice'] == 'LM 30'
+    md = (out / 'fr3_task2_part3d-val.md').read_text(encoding='utf-8')
+    assert 'Missing' not in md and 'raw vs ref' in md and 'joint 4 0 lower / 900 upper' in md and 'joint 1' not in md
+
+
+def test_part3d_test_plan(monkeypatch, tmp_path):
+    import json
+    monkeypatch.setattr('experiments.run_fr3_task2.subprocess.run', lambda *a, **k: pytest.fail('must not run'))
+    monkeypatch.setattr(R, 'RES', tmp_path / 'results')
+    for name, sel in (('SELECTION3B', {'solver': 'euler:64', 'tasks': {t: {'epochs': 20, 'lr': 1e-4, 'passes': True}
+                                                                       for t in R.TASKS}}),
+                      ('SELECTION3D', {'solver': 'euler:64', 'tasks': {
+                          'fr3_6d': {'refinement_choice': 'LM 30', 'reference': {'steps': 10, 'damping': 0.1}},
+                          'fr3_5d': {'refinement_choice': None, 'reference': {'steps': 10, 'damping': 0.1}}}})):
+        (tmp_path / f'{name}.json').write_text(json.dumps(sel))
+        monkeypatch.setattr(R, name, tmp_path / f'{name}.json')
+    test = R.main(['part3d-test', '--solver', 'euler:64'])
+    assert len(test) == 8 and all(c[3].startswith('fr3_6d') for c in test)   # 5d: nothing passed
+    assert sum(c[3].endswith('_fresh') for c in test) == 4
+    for c in test:
+        assert c[c.index('--lm-steps') + 1] == '30' and '--steps' not in c and '--keep-existing' in c
+        assert c[c.index('--reference') + 1] == R.result_stem(c[3], 'euler:64', 'scale1.0', 'test')
+    assert R.choice_variant('DLS 30', 0.1) == (['--steps', 30, '--damping', '0.1'], '_dls30_lam0.1')
+    assert R.choice_variant('LM 30', 0.1)[1] == '_lm30_lam0.1'
+
+
+def test_quick_raw_check_matches_the_scored_samples(tmp_path):
+    import json
+    from experiments import refine_fr3_task2 as RF
+    q, y, rng = _solutions('6d', n=20)
+    x = q[:, None] + 0.01 * rng.randn(20, 30, 7)
+    pos, _ = pose_errors('6d', x, y)
+    s1 = RF.success_per_pose('6d', x, y)['success_1mm_1deg'].mean()
+    np.savez(tmp_path / 'ref.npz', pos_err_mm_median=np.median(pos, axis=1))
+    (tmp_path / 'ref.json').write_text(json.dumps({'success_rate': {'1mm_1deg': float(s1)}}))
+    c = RF.quick_raw_check('6d', x, y, 'ref', tmp_path)
+    assert c['found'] and c['max_abs_diff_pos_median_per_pose_mm'] == 0 and c['diff_success_1mm_1deg'] == 0
+    c = RF.quick_raw_check('6d', x + 1e-3, y, 'ref', tmp_path)
+    assert c['max_abs_diff_pos_median_per_pose_mm'] > 0
+    assert RF.quick_raw_check('6d', x, y, 'nope', tmp_path) == {'reference': 'nope', 'found': False}
+
+
+def test_part3d_test_analysis_end_to_end_on_synthetic_results(monkeypatch, tmp_path):
+    import csv
+    import json
+    res, out = tmp_path / 'results', tmp_path / 'analysis'
+    out.mkdir()
+    for name, value in (('RES', res), ('OUT', out), ('SELECTION3B', out / 'sel3b.json'),
+                        ('SELECTION3C', out / 'sel3c.json'), ('SELECTION3D', out / 'sel3d.json')):
+        monkeypatch.setattr(A, name, value)
+    solver = 'euler:64'
+    A.SELECTION3B.write_text(json.dumps({'solver': solver, 'tasks': {t: {'epochs': 20, 'lr': 1e-4, 'passes': True}
+                                                                    for t in R.TASKS}}))
+    A.SELECTION3C.write_text(json.dumps({'solver': solver, 'tasks': {t: {'steps': 10, 'damping': 0.1} for t in R.TASKS}}))
+    A.SELECTION3D.write_text(json.dumps({'solver': solver, 'tasks': {
+        t: {'refinement_choice': 'LM 30', 'reference': {'steps': 10, 'damping': 0.1}} for t in R.TASKS}}))
+    check = {'found': True, 'reference': 'ref', 'kind': 'quick', 'max_abs_diff_pos_median_per_pose_mm': 0.0,
+             'diff_success_1mm_1deg': 0.0}
+    for task in R.TASKS:
+        for run in [r for f in R.FAMILIES for r in R.checkpoints(f, task)]:
+            for r in (run, F.finetune_name(run, 20, 1e-4, fresh=True)):
+                fake_refined(res, R.refine_stem(r, solver, '_raw', 'test'), 0.1)
+                fake_refined(res, R.refine_stem(r, solver, '_dls10_lam0.1', 'test'), 0.96)
+                fake_refined(res, R.refine_stem(r, solver, '_lm30_lam0.1', 'test'), 0.99, raw_check=check)
+    A.part3d_test(solver)
+    md = (out / 'fr3_task2_part3d-test.md').read_text(encoding='utf-8')
+    assert 'Missing' not in md and 'quick check, Err_post not rescored' in md
+    rows = list(csv.DictReader(open(out / 'fr3_task2_part3d-test.csv', encoding='utf-8')))
+    assert sum(r['variant'] == 'LM 30' for r in rows) == 16 and sum(r['variant'] == 'cross' for r in rows) == 8
+    lm = [r for r in rows if r['variant'] == 'LM 30']
+    assert all(float(r['dref_succ1_mean']) > 0.02 for r in lm)

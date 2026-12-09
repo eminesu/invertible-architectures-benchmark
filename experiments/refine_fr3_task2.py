@@ -11,12 +11,17 @@ the ones of the Part 1 / Part 3b result named by --reference, and the script rec
 scores are from that file. From these samples it scores:
 
     _raw                  the samples as drawn (the paired "before" of every variant)
-    _clamp                every joint clamped into its limits
+    _clamp                every joint clamped into its limits (with --steps)
     _dls<k>_lam<damping>  k damped-least-squares steps from the clamped samples, clamping after each step
+    _lm<k>_lam<damping>   k iterations of the limit-aware Levenberg-Marquardt (Part 3d; --lm-steps), starting
+                          at that damping
 
 as metrics/results/<task>_<run>_t2[_width...]_<method>x<steps><variant>[_val].{json,npz}. The json adds the
 refinement, its compute time (refine_seconds, per 10^6 samples in the analysis via inference_seconds =
 sampling + refinement) and the sampling time; the npz adds the per-pose success fractions.
+--keep-existing never rewrites a result that is already there: an existing variant is skipped, and if the raw
+result is there the raw samples are not scored again; the check against --reference then compares only the
+per-pose median position errors and the success rate (quick_raw_check), which match exactly if the samples do.
 """
 
 import argparse
@@ -84,12 +89,12 @@ class ParallelErrPost:
         return per_y, float(np.nanmean(per_y))
 
 
-def variant_tag(steps=None, damping=None, raw=False):
+def variant_tag(steps=None, damping=None, raw=False, kind='dls'):
     if raw:
         return '_raw'
     if steps is None:
         return '_clamp'
-    return f'_dls{int(steps)}_lam{damping:g}'
+    return f'_{kind}{int(steps)}_lam{damping:g}'
 
 
 def stem(problem, name, method, steps, variant, split):
@@ -162,13 +167,32 @@ def raw_check(raw_summary, raw_npz, reference, out_dir):
             'diff_err_post_mean': raw_summary['err_post']['mean'] - ref['err_post']['mean']}
 
 
+def quick_raw_check(task, x, y_star, reference, out_dir):
+    """raw_check without scoring Err_post: the per-pose median position error and the success rate of the
+    samples x against the reference result (computed as metrics.evaluate computes them)."""
+    js, npz = Path(out_dir) / f'{reference}.json', Path(out_dir) / f'{reference}.npz'
+    if not js.exists():
+        return {'reference': reference, 'found': False}
+    pos, _ = pose_errors(task, x, y_star)
+    with np.load(npz) as a:
+        dpos = float(np.abs(a['pos_err_mm_median'] - np.median(pos, axis=1)).max())
+    ref = json.loads(js.read_text(encoding='utf-8'))
+    succ = float(success_per_pose(task, x, y_star)['success_1mm_1deg'].mean())
+    return {'reference': reference, 'found': True, 'kind': 'quick: raw samples not scored again',
+            'max_abs_diff_pos_median_per_pose_mm': dpos,
+            'diff_success_1mm_1deg': succ - ref['success_rate']['1mm_1deg']}
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('run')
     p.add_argument('--split', choices=('val', 'test'), default='test')
     p.add_argument('--solver', default='euler:64')
-    p.add_argument('--steps', type=int, nargs='+', required=True, help='DLS step counts to score')
-    p.add_argument('--damping', type=float, nargs='+', required=True, help='DLS damping values to score')
+    p.add_argument('--steps', type=int, nargs='*', default=[], help='DLS step counts to score')
+    p.add_argument('--damping', type=float, nargs='*', default=[], help='DLS damping values to score')
+    p.add_argument('--lm-steps', type=int, nargs='*', default=[], help='LM iteration counts to score (Part 3d)')
+    p.add_argument('--lm-damping', type=float, default=0.1, help='LM starting damping')
+    p.add_argument('--keep-existing', action='store_true', help='never rewrite a result that is already there')
     p.add_argument('--device', default='cuda')
     p.add_argument('--seed', type=int, default=0, help='seed for the x(0) draws (Task 2: 0)')
     p.add_argument('--reference', default=None, help='result stem of the same draws scored before (raw check)')
@@ -176,10 +200,18 @@ def main(argv=None):
     p.add_argument('--workers', type=int, default=WORKERS, help='processes for Err_post (1: metrics.evaluate as is)')
     p.add_argument('--out', default=str(RESULTS_DIR))
     args = p.parse_args(argv)
-    if min(args.steps) < 1 or min(args.damping) < 0:
-        p.error('--steps must be >= 1 and --damping >= 0')
+    if bool(args.steps) != bool(args.damping):
+        p.error('--steps and --damping go together')
+    if min(args.steps + args.lm_steps, default=1) < 1 or min(args.damping, default=0) < 0 or args.lm_damping <= 0:
+        p.error('--steps and --lm-steps must be >= 1, --damping >= 0, --lm-damping > 0')
+    if not args.steps and not args.lm_steps:
+        p.error('nothing to score: give --steps/--damping and/or --lm-steps')
     method, n_steps = args.solver.split(':')
     n_steps = int(n_steps)
+    val = '_val' if args.split == 'val' else ''
+
+    def exists(variant):
+        return args.keep_existing and (Path(args.out) / f'{problem}_{name}_{method}x{n_steps}{variant}{val}.json').exists()
 
     import metrics.evaluate as E
     from concurrent.futures import ProcessPoolExecutor
@@ -200,22 +232,29 @@ def main(argv=None):
     common = {'method': method, 'steps': n_steps, 'nfe': nfe(method, n_steps), 'n_params': n_params,
               'device': args.device, 'split': args.split, 'evaluation_seed': args.seed,
               'n_redrawn_nonfinite': counter['n'], 'sampling_seconds': sampling_seconds, 'run': args.run}
-    raw_name = name + f'_{method}x{n_steps}' + variant_tag(raw=True) + ('_val' if args.split == 'val' else '')
-    s = score(x, problem, raw_name, args.split, args.out,
-              {**common, 'refinement': None, 'refine_seconds': 0.0, 'inference_seconds': sampling_seconds})
-    if args.reference:
-        check = raw_check(s, Path(args.out) / f'{problem}_{raw_name}.npz', args.reference, args.out)
-        s['raw_check'] = check
-        (Path(args.out) / f'{problem}_{raw_name}.json').write_text(json.dumps(s, indent=2), encoding='utf-8')
-        print(f'  raw vs {args.reference}: {check}', flush=True)
-    print(f'  raw: success 1mm/1deg {s["success_rate"]["1mm_1deg"]:.4f}, Err_post {s["err_post"]["mean"]:.5f}',
-          flush=True)
+    raw_name = name + f'_{method}x{n_steps}' + variant_tag(raw=True) + val
+    if exists(variant_tag(raw=True)):  # the raw samples were scored before: check them only
+        if args.reference:
+            check = quick_raw_check(task, x, y_star, args.reference, args.out)
+            common['raw_check'] = check
+            print(f'  raw vs {args.reference}: {check}', flush=True)
+        print('  raw: result already there, not rewritten', flush=True)
+    else:
+        s = score(x, problem, raw_name, args.split, args.out,
+                  {**common, 'refinement': None, 'refine_seconds': 0.0, 'inference_seconds': sampling_seconds})
+        if args.reference:
+            check = raw_check(s, Path(args.out) / f'{problem}_{raw_name}.npz', args.reference, args.out)
+            s['raw_check'] = check
+            (Path(args.out) / f'{problem}_{raw_name}.json').write_text(json.dumps(s, indent=2), encoding='utf-8')
+            print(f'  raw vs {args.reference}: {check}', flush=True)
+        print(f'  raw: success 1mm/1deg {s["success_rate"]["1mm_1deg"]:.4f}, Err_post {s["err_post"]["mean"]:.5f}',
+              flush=True)
 
     for i, damping in enumerate(args.damping):
         refined, seconds = F.dls(task, x, y_star, [0, *args.steps], damping, device=args.device, chunk=args.chunk)
-        if i == 0:  # step 0 is the clamped samples, the same for every damping
+        if i == 0 and not exists(variant_tag()):  # step 0 is the clamped samples, the same for every damping
             v = variant_tag()
-            s = score(refined[0], problem, name + f'_{method}x{n_steps}{v}' + ('_val' if args.split == 'val' else ''),
+            s = score(refined[0], problem, name + f'_{method}x{n_steps}{v}{val}',
                       args.split, args.out,
                       {**common, 'refinement': {'kind': 'clamp'}, 'refine_seconds': seconds[0],
                        'inference_seconds': sampling_seconds + seconds[0]})
@@ -223,7 +262,10 @@ def main(argv=None):
                   f'10mm/5deg {s["success_rate"]["10mm_5deg"]:.4f}', flush=True)
         for k in args.steps:
             v = variant_tag(k, damping)
-            s = score(refined[k], problem, name + f'_{method}x{n_steps}{v}' + ('_val' if args.split == 'val' else ''),
+            if exists(v):
+                print(f'  dls k={k} lam={damping:g}: already there, not rewritten', flush=True)
+                continue
+            s = score(refined[k], problem, name + f'_{method}x{n_steps}{v}{val}',
                       args.split, args.out,
                       {**common, 'refinement': {'kind': 'dls', 'steps': k, 'damping': damping, 'w_pos': F.W_POS,
                                                 'joints': 'all 7' if task == '6d' else '1-6 (7 is the free roll)',
@@ -232,6 +274,26 @@ def main(argv=None):
             print(f'  dls k={k} lam={damping:g}: success 1mm/1deg {s["success_rate"]["1mm_1deg"]:.4f}, '
                   f'10mm/5deg {s["success_rate"]["10mm_5deg"]:.4f}, Err_post {s["err_post"]["mean"]:.5f}, '
                   f'{seconds[k]:.1f} s', flush=True)
+    if args.lm_steps:
+        lam0 = args.lm_damping
+        refined, seconds, rate = F.lm(task, x, y_star, args.lm_steps, lam0, device=args.device, chunk=args.chunk)
+        for k in args.lm_steps:
+            v = variant_tag(k, lam0, kind='lm')
+            if exists(v):
+                print(f'  lm k={k} lam0={lam0:g}: already there, not rewritten', flush=True)
+                continue
+            s = score(refined[k], problem, name + f'_{method}x{n_steps}{v}{val}', args.split, args.out,
+                      {**common, 'refinement': {'kind': 'lm', 'iterations': k, 'damping_start': lam0,
+                                                'damping_down': 3.0, 'damping_up': 4.0, 'damping_range': [1e-4, 10.0],
+                                                'accept': 'only if the weighted error falls',
+                                                'frozen': 'joints at a limit whose step points out of it',
+                                                'accepted_fraction': rate[k], 'w_pos': F.W_POS,
+                                                'joints': 'all 7' if task == '6d' else '1-6 (7 is the free roll)',
+                                                'clamped': 'before and after every step', 'dtype': 'float64'},
+                       'refine_seconds': seconds[k], 'inference_seconds': sampling_seconds + seconds[k]})
+            print(f'  lm k={k} lam0={lam0:g}: success 1mm/1deg {s["success_rate"]["1mm_1deg"]:.4f}, '
+                  f'10mm/5deg {s["success_rate"]["10mm_5deg"]:.4f}, Err_post {s["err_post"]["mean"]:.5f}, '
+                  f'{seconds[k]:.1f} s, accepted {rate[k]:.3f}', flush=True)
     if pool is not None:
         pool.shutdown()
     print(f'{args.run}: done in {time.time() - t0:.0f} s', flush=True)

@@ -19,7 +19,15 @@ dls(task, x, y_star, steps, damping)
     success threshold (1 mm / 1 degree); damping is in the same weighted units.
 
 Returns snapshots after the requested numbers of steps, so one call serves a grid of step counts, and the
-seconds each took (cumulative, excluding the copies of the snapshots).
+seconds each took (cumulative, excluding the copies of the snapshots). dls(..., clamped=False) neither
+clamps the start nor any step (Part 3d diagnosis: where does the unconstrained iteration go).
+
+lm(task, x, y_star, steps, damping)   (Part 3d)
+    Limit-aware Levenberg-Marquardt from clamp(x), with the same joints, error, weights and clamping as DLS.
+    Each iteration takes the DLS step with the sample's own damping, after freezing the joints that sit at
+    a limit and whose step points out of it (their Jacobian columns set to zero). The step is accepted only
+    if the weighted error |e_w| falls; the damping is then divided by `down`, else the step is rejected and
+    the damping multiplied by `up`, within [lam_min, lam_max]. One Jacobian per iteration, like a DLS step.
 """
 
 import math
@@ -68,9 +76,14 @@ def so3_log(R):
 
 
 def _solve(Jw, e, damping):
-    """DLS step J_w^T (J_w J_w^T + damping^2 I)^-1 e for a batch: Jw (N, r, c), e (N, r)."""
+    """DLS step J_w^T (J_w J_w^T + damping^2 I)^-1 e for a batch: Jw (N, r, c), e (N, r); damping a number
+    or, per sample, a tensor (N,)."""
     A = Jw @ Jw.transpose(1, 2)
-    A = A + (damping ** 2) * torch.eye(A.shape[1], dtype=A.dtype, device=A.device)
+    eye = torch.eye(A.shape[1], dtype=A.dtype, device=A.device)
+    if isinstance(damping, torch.Tensor):
+        A = A + (damping ** 2)[:, None, None] * eye
+    else:
+        A = A + (damping ** 2) * eye
     return (Jw.transpose(1, 2) @ torch.linalg.solve(A, e[:, :, None]))[:, :, 0]
 
 
@@ -102,16 +115,64 @@ def _step_5d(q, p_t, a_t, u1, u2, damping):
     return torch.cat([q[:, :6] + _solve(Jw, e, damping), q[:, 6:]], dim=1)
 
 
+def n_refined(task):
+    """Number of joints the refinement moves: all 7 on the 6-D task, 1-6 on the 5-D task."""
+    return 7 if task == '6d' else 6
+
+
+def _targets(task, y):
+    if task == '6d':
+        return {'p_t': y[:, :3], 'R_t': K.decode_rotation(y)}
+    a_t = torch.nn.functional.normalize(y[:, 3:6], dim=1)
+    u1, u2 = K.tangent_basis(a_t)
+    return {'p_t': y[:, :3], 'a_t': a_t, 'u1': u1, 'u2': u2}
+
+
+def _system(task, q, t):
+    """(J_w, e_w) at q (N, 7): the weighted Jacobian of the refined joints (N, 6 or 5, 7 or 6) and the
+    weighted error, the same operations as _step_6d / _step_5d."""
+    if task == '6d':
+        J, p, R = K.jacobian(q)
+        e = torch.cat([W_POS * (t['p_t'] - p), so3_log(t['R_t'] @ R.transpose(1, 2))], dim=1)
+        return torch.cat([W_POS * J[:, :3], J[:, 3:]], dim=1), e
+    rows, p, a = K.pa_jacobian(q[:, :6], t['u1'], t['u2'])
+    da = torch.cross(_axis_error(a, t['a_t']), a, dim=1)
+    e = torch.cat([W_POS * (t['p_t'] - p), (t['u1'] * da).sum(1, keepdim=True), (t['u2'] * da).sum(1, keepdim=True)],
+                  dim=1)
+    return torch.cat([W_POS * rows[:, :3], rows[:, 3:]], dim=1), e
+
+
+def _apply(task, q, dq):
+    return q + dq if task == '6d' else torch.cat([q[:, :6] + dq, q[:, 6:]], dim=1)
+
+
+def weighted_system(task, q, y, device='cpu', dtype=torch.float64):
+    """(J_w, e_w) as float64 numpy for joints q (N, 7) and conditions y (N, dim_y) (Part 3d diagnosis)."""
+    q = torch.as_tensor(np.asarray(q), dtype=dtype, device=device)
+    y = torch.as_tensor(np.asarray(y), dtype=dtype, device=device)
+    Jw, e = _system(task, q, _targets(task, y))
+    return Jw.double().cpu().numpy(), e.double().cpu().numpy()
+
+
+def at_limit(task, q):
+    """(...,) bool: a refined joint of q (..., 7) sits exactly at one of its limits (as clamp leaves it)."""
+    lo, hi = K.joint_limits()
+    nj = n_refined(task)
+    q = np.asarray(q)[..., :nj]
+    return ((q <= lo[:nj]) | (q >= hi[:nj])).any(-1)
+
+
 def _sync(device):
     if torch.device(device).type == 'cuda':
         torch.cuda.synchronize(device)
 
 
-def dls(task, x, y_star, steps, damping, device='cpu', dtype=torch.float64, chunk=200_000):
+def dls(task, x, y_star, steps, damping, device='cpu', dtype=torch.float64, chunk=200_000, clamped=True):
     """DLS refinement of samples x (M, n, 7) toward y_star (M, dim_y); task '6d' or '5d'.
 
     steps: an int or a list of ints; returns {k: refined samples (M, n, 7) float64 numpy after k steps},
     and {k: seconds} (cumulative compute time of the first k steps, clamping included). k = 0 is clamp(x).
+    clamped=False: no clamping at all, so k = 0 is x itself (diagnosis only).
     """
     if task not in ('6d', '5d'):
         raise ValueError(f'unknown task {task!r}')
@@ -135,11 +196,13 @@ def dls(task, x, y_star, steps, damping, device='cpu', dtype=torch.float64, chun
         else:
             a_t = torch.nn.functional.normalize(y[:, 3:6], dim=1)
             u1, u2 = K.tangent_basis(a_t)
-        q = clamp(q)
+        if clamped:
+            q = clamp(q)
         for k in range(wanted[-1] + 1):
             if k > 0:
                 q = _step_6d(q, p_t, R_t, damping) if task == '6d' else _step_5d(q, p_t, a_t, u1, u2, damping)
-                q = clamp(q)
+                if clamped:
+                    q = clamp(q)
             if k in out:
                 _sync(device)
                 run += time.perf_counter() - t0
@@ -147,3 +210,65 @@ def dls(task, x, y_star, steps, damping, device='cpu', dtype=torch.float64, chun
                 out[k][s:s + chunk] = q.double().cpu().numpy()
                 t0 = time.perf_counter()
     return {k: v.reshape(M, n, d) for k, v in out.items()}, seconds
+
+
+def lm(task, x, y_star, steps, damping=0.1, down=3.0, up=4.0, lam_min=1e-4, lam_max=10.0, device='cpu',
+       dtype=torch.float64, chunk=200_000):
+    """Limit-aware Levenberg-Marquardt refinement (module docstring) of samples x (M, n, 7) toward y_star.
+
+    steps: an int or a list of ints (iterations); returns ({k: refined samples (M, n, 7) float64 numpy},
+    {k: cumulative seconds}, {k: fraction of accepted steps over iterations 1..k}). k = 0 is clamp(x). The
+    weighted error never rises: a step that would raise it is rejected.
+    """
+    if task not in ('6d', '5d'):
+        raise ValueError(f'unknown task {task!r}')
+    wanted = sorted({int(s) for s in np.atleast_1d(steps)})
+    if wanted[0] < 0:
+        raise ValueError('steps must be >= 0')
+    x = np.asarray(x, dtype=np.float64)
+    M, n, d = x.shape
+    q_all = x.reshape(M * n, d)
+    y_all = np.repeat(np.asarray(y_star, dtype=np.float64), n, axis=0)
+    out = {k: np.empty_like(q_all) for k in wanted}
+    seconds = dict.fromkeys(wanted, 0.0)
+    accepted = np.zeros(wanted[-1] + 1)
+    nj = n_refined(task)
+    for s in range(0, M * n, chunk):
+        q = torch.as_tensor(q_all[s:s + chunk], dtype=dtype, device=device)
+        y = torch.as_tensor(y_all[s:s + chunk], dtype=dtype, device=device)
+        _sync(device)
+        t0, run = time.perf_counter(), 0.0
+        t = _targets(task, y)
+        lo, hi = _limits(q)
+        lo, hi = lo[:nj], hi[:nj]
+        q = clamp(q)
+        Jw, e = _system(task, q, t)
+        cost = (e * e).sum(1)
+        lam = torch.full((len(q),), float(damping), dtype=dtype, device=device)
+        for k in range(wanted[-1] + 1):
+            if k > 0:
+                dq = _solve(Jw, e, lam)
+                qr = q[:, :nj]
+                frozen = ((qr <= lo) & (dq < 0)) | ((qr >= hi) & (dq > 0))
+                rows = frozen.any(1)
+                if rows.any():  # the step again, with the frozen joints' columns set to zero (their step is 0)
+                    Jf = Jw[rows] * (~frozen[rows]).to(dtype)[:, None, :]
+                    dq[rows] = _solve(Jf, e[rows], lam[rows])
+                q_new = clamp(_apply(task, q, dq))
+                J_new, e_new = _system(task, q_new, t)
+                c_new = (e_new * e_new).sum(1)
+                ok = c_new < cost
+                q = torch.where(ok[:, None], q_new, q)
+                Jw = torch.where(ok[:, None, None], J_new, Jw)
+                e = torch.where(ok[:, None], e_new, e)
+                cost = torch.where(ok, c_new, cost)
+                lam = torch.where(ok, (lam / down).clamp_min(lam_min), (lam * up).clamp_max(lam_max))
+                accepted[k] += float(ok.sum())
+            if k in out:
+                _sync(device)
+                run += time.perf_counter() - t0
+                seconds[k] += run
+                out[k][s:s + chunk] = q.double().cpu().numpy()
+                t0 = time.perf_counter()
+    rate = {k: float(accepted[1:k + 1].sum() / (k * M * n)) for k in wanted if k > 0}  # mean over iterations 1..k
+    return {k: v.reshape(M, n, d) for k, v in out.items()}, seconds, rate
