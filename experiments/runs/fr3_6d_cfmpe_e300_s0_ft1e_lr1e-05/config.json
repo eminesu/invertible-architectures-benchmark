@@ -1,0 +1,75 @@
+{
+  "problem": "fr3_6d",
+  "prior_min": null,
+  "prior_max": null,
+  "nominal_fraction": 0.25,
+  "blocks": 6,
+  "hidden": null,
+  "param_budget": 3000000,
+  "activation": "silu",
+  "sigma_min": 0.0001,
+  "alpha": 1.0,
+  "n_train": 1000000,
+  "n_val": 20000,
+  "epochs": 300,
+  "batch_size": 1000,
+  "lr": 0.001,
+  "weight_decay": 1e-05,
+  "grad_clip": 10.0,
+  "seed": 0,
+  "device": "cuda",
+  "threads": 4,
+  "run_name": "fr3_6d_cfmpe_e300_s0_ft1e_lr1e-05",
+  "prior_names": [
+    "width1",
+    "width2",
+    "width3",
+    "width4",
+    "width5",
+    "width6",
+    "width7"
+  ],
+  "prior_range": [
+    0.5,
+    1.0
+  ],
+  "hidden_resolved": 495,
+  "n_params": 2988817,
+  "device_resolved": "cuda",
+  "torch": "2.14.1+cu126",
+  "method": "CFMPE",
+  "run": "fr3_6d_cfmpe_e300_s0_ft1e_lr1e-05",
+  "prior_mode": "family",
+  "prior_default": [
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0
+  ],
+  "data_seeds": [
+    10000,
+    20000
+  ],
+  "gpu": "NVIDIA GeForce GTX 1650 Ti",
+  "data_seed": 0,
+  "data_sha256": {
+    "train": "10314788fd0f2d322b0670b9466f43306ef696472679c73344038a44a9531673",
+    "val": "0ee2712cee6c80a197042f62e311867fd0176f4ef138905551f825c0f170e3a0"
+  },
+  "finetune": {
+    "from_run": "fr3_6d_cfmpe_e300_s0",
+    "epochs": 1,
+    "lr": 1e-05,
+    "fill_epochs": 1,
+    "seed": 0,
+    "optimizer": "Adam",
+    "schedule": "1 epoch(s) at lr 0, then cosine from lr to 0",
+    "weight_decay": 1e-05,
+    "grad_clip": 10.0,
+    "batch_size": 1000,
+    "loss": "flow matching, as the run"
+  }
+}

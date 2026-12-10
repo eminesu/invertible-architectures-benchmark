@@ -1,0 +1,77 @@
+{
+  "benchmark": "fr3_6d",
+  "model": "fr3_6d_fmpe_e300_s0_t2_eulerx64_clamp",
+  "n_conditions": 1000,
+  "n_samples": 1000,
+  "n_gt_min": 1000,
+  "err_post": {
+    "mean": 0.013204290990170571,
+    "mean_clamped": 0.013204290990170571,
+    "median": 0.005256000603105382,
+    "q1": 0.002593318514452561,
+    "q3": 0.011409683180240854,
+    "max": 0.416698113342845,
+    "n_finite": 1000
+  },
+  "err_post_biased": {
+    "mean": 0.018811562570732902,
+    "mean_clamped": 0.018811562570732902,
+    "median": 0.010883871711947907,
+    "q1": 0.008261691217277073,
+    "q3": 0.017061066459573795,
+    "max": 0.4215244631222036,
+    "n_finite": 1000
+  },
+  "err_resim": {
+    "mean": 0.0018698814019958972,
+    "mean_clamped": 0.0018698814019958972,
+    "median": 0.0006461538984399944,
+    "q1": 0.0003323316918473659,
+    "q3": 0.0014981756925391406,
+    "max": 0.17571083866038595,
+    "n_finite": 1000
+  },
+  "resim_failed_fraction": 0.0,
+  "inference_seconds": 299.13412099995185,
+  "inference_ms_per_condition": 2.4500011932104826e-05,
+  "clamp": 10.0,
+  "evaluation_scope": "full",
+  "gt_options": {},
+  "gt_sha256": "711109df632d22444df9f80fbe87ac994d71687e44c6b6796eddaa4777c01063",
+  "pos_err_mm": {
+    "median": 2.465583222426819,
+    "mean": 3.5455861299247635,
+    "p95": 7.627406379460601
+  },
+  "rot_err_deg": {
+    "median": 0.5741091149855155,
+    "mean": 0.8713756526872811,
+    "p95": 2.0563225074832956
+  },
+  "success_rate": {
+    "1mm_1deg": 0.099262,
+    "10mm_5deg": 0.965422
+  },
+  "joint_limit_violation_fraction": 0.0,
+  "coverage": {
+    "delta_rad": 0.1,
+    "median": 0.995,
+    "mean": 0.986009,
+    "p95": 1.0
+  },
+  "method": "euler",
+  "steps": 64,
+  "nfe": 64,
+  "n_params": 2997335,
+  "device": "cuda",
+  "split": "test",
+  "evaluation_seed": 0,
+  "n_redrawn_nonfinite": 0,
+  "sampling_seconds": 299.04132799999206,
+  "run": "fr3_6d_fmpe_e300_s0",
+  "refinement": {
+    "kind": "clamp"
+  },
+  "refine_seconds": 0.09279299995978363,
+  "n_abs_gt_10rad": 0
+}

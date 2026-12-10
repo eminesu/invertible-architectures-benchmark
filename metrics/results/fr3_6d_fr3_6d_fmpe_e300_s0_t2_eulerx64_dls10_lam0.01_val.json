@@ -1,0 +1,83 @@
+{
+  "benchmark": "fr3_6d",
+  "model": "fr3_6d_fmpe_e300_s0_t2_eulerx64_dls10_lam0.01_val",
+  "n_conditions": 200,
+  "n_samples": 1000,
+  "n_gt_min": 1000,
+  "err_post": {
+    "mean": 0.010689488072659615,
+    "mean_clamped": 0.010689488072659615,
+    "median": 0.004914495231496313,
+    "q1": 0.0022065003329949373,
+    "q3": 0.009087037641321058,
+    "max": 0.1990353549660881,
+    "n_finite": 200
+  },
+  "err_post_biased": {
+    "mean": 0.01629889220897129,
+    "mean_clamped": 0.01629889220897129,
+    "median": 0.010582190068095465,
+    "q1": 0.007832001923257836,
+    "q3": 0.01468709708384977,
+    "max": 0.204481362714739,
+    "n_finite": 200
+  },
+  "err_resim": {
+    "mean": 0.001457195663081679,
+    "mean_clamped": 0.001457195663081679,
+    "median": 0.0003232419889352637,
+    "q1": 5.26570594078518e-05,
+    "q3": 0.0012218965045573097,
+    "max": 0.049267975687514974,
+    "n_finite": 200
+  },
+  "resim_failed_fraction": 0.0,
+  "inference_seconds": 61.69691069997498,
+  "inference_ms_per_condition": 0.00011449999874457717,
+  "clamp": 10.0,
+  "evaluation_scope": "full",
+  "gt_options": {},
+  "split": "val",
+  "gt_sha256": "28a1c3cb09ac0a98cae41165ac7a991bba47eb861bd69ce3c205756b9dcefe3b",
+  "pos_err_mm": {
+    "median": 1.2412670766236365e-13,
+    "mean": 0.7924846981430493,
+    "p95": 0.0014656960750708688
+  },
+  "rot_err_deg": {
+    "median": 1.8408791126513795e-14,
+    "mean": 0.15741355600361728,
+    "p95": 0.007713897428245422
+  },
+  "success_rate": {
+    "1mm_1deg": 0.965685,
+    "10mm_5deg": 0.984275
+  },
+  "joint_limit_violation_fraction": 0.0,
+  "coverage": {
+    "delta_rad": 0.1,
+    "median": 0.996,
+    "mean": 0.989135,
+    "p95": 1.0
+  },
+  "method": "euler",
+  "steps": 64,
+  "nfe": 64,
+  "n_params": 2997335,
+  "device": "cuda",
+  "evaluation_seed": 0,
+  "n_redrawn_nonfinite": 0,
+  "sampling_seconds": 58.61913179999101,
+  "run": "fr3_6d_fmpe_e300_s0",
+  "refinement": {
+    "kind": "dls",
+    "steps": 10,
+    "damping": 0.01,
+    "w_pos": 17.453292519943297,
+    "joints": "all 7",
+    "clamped": "before and after every step",
+    "dtype": "float64"
+  },
+  "refine_seconds": 3.0777788999839686,
+  "n_abs_gt_10rad": 0
+}

@@ -166,17 +166,19 @@ def calibration_report(samples, x_true, gt_samples=None, scale=None, levels=COVE
     return rep
 
 
-def calibration(sample_fn, benchmark, name=None, n_samples=1000, with_ground_truth=True, verbose=True):
-    """Run the diagnostics for one model on the shared test conditions."""
+def calibration(sample_fn, benchmark, name=None, n_samples=1000, with_ground_truth=True, verbose=True,
+                split='test'):
+    """Run the diagnostics for one model on the shared test conditions (split='val': the
+    validation conditions, where a benchmark has them, e.g. FR3; for choosing settings)."""
     from metrics.benchmarks import load_test_conditions
-    y_star, x_true = load_test_conditions(benchmark)
+    y_star, x_true = load_test_conditions(benchmark) if split == 'test' else load_test_conditions(benchmark, split)
     x = _as_np(sample_fn(np.asarray(y_star, dtype=np.float32), n_samples))
     gt = None
     if with_ground_truth:
         from metrics.ground_truth import ground_truth_posterior
         gt = ground_truth_posterior(benchmark, y_star, verbose=verbose)
     rep = calibration_report(x, x_true, gt)
-    rep.update(benchmark=benchmark, model=name)
+    rep.update(benchmark=benchmark, model=name, split=split)
     if verbose:
         print_report(rep)
     return rep

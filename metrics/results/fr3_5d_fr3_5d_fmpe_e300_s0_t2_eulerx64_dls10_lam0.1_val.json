@@ -1,0 +1,83 @@
+{
+  "benchmark": "fr3_5d",
+  "model": "fr3_5d_fmpe_e300_s0_t2_eulerx64_dls10_lam0.1_val",
+  "n_conditions": 200,
+  "n_samples": 1000,
+  "n_gt_min": 1000,
+  "err_post": {
+    "mean": 0.0017117353186703874,
+    "mean_clamped": 0.0017117353186703874,
+    "median": 0.0006421583488374349,
+    "q1": 0.00017753360758886866,
+    "q3": 0.0015552964937114028,
+    "max": 0.04411697775109327,
+    "n_finite": 200
+  },
+  "err_post_biased": {
+    "mean": 0.007543788970178641,
+    "mean_clamped": 0.007543788970178641,
+    "median": 0.00649244550695828,
+    "q1": 0.006025655451777842,
+    "q3": 0.007390120724914261,
+    "max": 0.049914606801484074,
+    "n_finite": 200
+  },
+  "err_resim": {
+    "mean": 0.00013225932623031497,
+    "mean_clamped": 0.00013225932623031497,
+    "median": 2.589730652408961e-05,
+    "q1": 1.5488353524499318e-06,
+    "q3": 0.00014464278179284837,
+    "max": 0.0018731609937128013,
+    "n_finite": 200
+  },
+  "resim_failed_fraction": 0.0,
+  "inference_seconds": 61.70611930001178,
+  "inference_ms_per_condition": 9.95000300463289e-05,
+  "clamp": 10.0,
+  "evaluation_scope": "full",
+  "gt_options": {},
+  "split": "val",
+  "gt_sha256": "90a6fa733143b6a1d8da5679857a327beca5bf08ccf8d80f7751bd0fc384182a",
+  "pos_err_mm": {
+    "median": 1.7554167342883506e-13,
+    "mean": 0.3961918284574321,
+    "p95": 0.01823342999497148
+  },
+  "axis_err_deg": {
+    "median": 2.1571571379059445e-14,
+    "mean": 0.053601379172689596,
+    "p95": 0.03271142130294395
+  },
+  "success_rate": {
+    "1mm_1deg": 0.97877,
+    "10mm_5deg": 0.99115
+  },
+  "joint_limit_violation_fraction": 0.0,
+  "coverage": {
+    "delta_rad": 0.5,
+    "median": 0.982,
+    "mean": 0.976545,
+    "p95": 1.0
+  },
+  "method": "euler",
+  "steps": 64,
+  "nfe": 64,
+  "n_params": 2995847,
+  "device": "cuda",
+  "evaluation_seed": 0,
+  "n_redrawn_nonfinite": 0,
+  "sampling_seconds": 58.671062900015386,
+  "run": "fr3_5d_fmpe_e300_s0",
+  "refinement": {
+    "kind": "dls",
+    "steps": 10,
+    "damping": 0.1,
+    "w_pos": 17.453292519943297,
+    "joints": "1-6 (7 is the free roll)",
+    "clamped": "before and after every step",
+    "dtype": "float64"
+  },
+  "refine_seconds": 3.0350563999963924,
+  "n_abs_gt_10rad": 0
+}

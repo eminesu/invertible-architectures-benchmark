@@ -1,0 +1,77 @@
+{
+  "benchmark": "fr3_5d",
+  "model": "fr3_5d_fmpe_e300_s0_ft20e_lr0.0001_fresh_t2_eulerx64_clamp",
+  "n_conditions": 1000,
+  "n_samples": 1000,
+  "n_gt_min": 1000,
+  "err_post": {
+    "mean": 0.001571806020783632,
+    "mean_clamped": 0.001571806020783632,
+    "median": 0.0006612190915634419,
+    "q1": 0.00014042240378200205,
+    "q3": 0.00153056470010976,
+    "max": 0.06403638725808922,
+    "n_finite": 1000
+  },
+  "err_post_biased": {
+    "mean": 0.007402132068197288,
+    "mean_clamped": 0.007402132068197288,
+    "median": 0.006501568467317392,
+    "q1": 0.005980250553384518,
+    "q3": 0.00734895171866308,
+    "max": 0.06975987143343462,
+    "n_finite": 1000
+  },
+  "err_resim": {
+    "mean": 0.00031120336904513047,
+    "mean_clamped": 0.00031120336904513047,
+    "median": 0.00013662574244501337,
+    "q1": 6.67054534973373e-05,
+    "q3": 0.00031275004263404385,
+    "max": 0.00782076450122528,
+    "n_finite": 1000
+  },
+  "resim_failed_fraction": 0.0,
+  "inference_seconds": 297.2032852000266,
+  "inference_ms_per_condition": 2.3600005079060793e-05,
+  "clamp": 10.0,
+  "evaluation_scope": "full",
+  "gt_options": {},
+  "gt_sha256": "bf60146d296ef6541c2f33224b26f9c6bcebe5604c4e62ef4b207fa99b80ecc8",
+  "pos_err_mm": {
+    "median": 1.877246483997593,
+    "mean": 2.746555441795088,
+    "p95": 5.938448571453293
+  },
+  "axis_err_deg": {
+    "median": 0.27572503502182744,
+    "mean": 0.40334877406178415,
+    "p95": 0.9188716817580009
+  },
+  "success_rate": {
+    "1mm_1deg": 0.186964,
+    "10mm_5deg": 0.97871
+  },
+  "joint_limit_violation_fraction": 0.0,
+  "coverage": {
+    "delta_rad": 0.5,
+    "median": 0.986,
+    "mean": 0.9785839999999999,
+    "p95": 1.0
+  },
+  "method": "euler",
+  "steps": 64,
+  "nfe": 64,
+  "n_params": 2995847,
+  "device": "cuda",
+  "split": "test",
+  "evaluation_seed": 0,
+  "n_redrawn_nonfinite": 0,
+  "sampling_seconds": 297.1083260999876,
+  "run": "fr3_5d_fmpe_e300_s0_ft20e_lr0.0001_fresh",
+  "refinement": {
+    "kind": "clamp"
+  },
+  "refine_seconds": 0.09495910003897734,
+  "n_abs_gt_10rad": 0
+}

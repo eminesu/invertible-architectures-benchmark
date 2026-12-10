@@ -1,0 +1,92 @@
+{
+  "benchmark": "fr3_6d",
+  "model": "fr3_6d_fmpe_e300_s0_t2_eulerx64_lm30_lam0.1_val",
+  "n_conditions": 200,
+  "n_samples": 1000,
+  "n_gt_min": 1000,
+  "err_post": {
+    "mean": 0.011207994916287553,
+    "mean_clamped": 0.011207994916287553,
+    "median": 0.0050033392923442555,
+    "q1": 0.0023418264855003673,
+    "q3": 0.009648121395512618,
+    "max": 0.20271885116012422,
+    "n_finite": 200
+  },
+  "err_post_biased": {
+    "mean": 0.016816565394105747,
+    "mean_clamped": 0.016816565394105747,
+    "median": 0.010592485494138437,
+    "q1": 0.007895739945518926,
+    "q3": 0.015122708615257802,
+    "max": 0.2081648322845775,
+    "n_finite": 200
+  },
+  "err_resim": {
+    "mean": 0.00027151560222832727,
+    "mean_clamped": 0.00027151560222832727,
+    "median": 4.842409849617653e-05,
+    "q1": 1.318461519175205e-07,
+    "q3": 0.0002508445104363748,
+    "max": 0.005645067452003493,
+    "n_finite": 200
+  },
+  "resim_failed_fraction": 0.0,
+  "inference_seconds": 69.0597398999962,
+  "inference_ms_per_condition": 0.00014599994756281376,
+  "clamp": 10.0,
+  "evaluation_scope": "full",
+  "gt_options": {},
+  "split": "val",
+  "gt_sha256": "28a1c3cb09ac0a98cae41165ac7a991bba47eb861bd69ce3c205756b9dcefe3b",
+  "pos_err_mm": {
+    "median": 7.97218214573518e-14,
+    "mean": 0.024414914229188324,
+    "p95": 2.288783399261119e-13
+  },
+  "rot_err_deg": {
+    "median": 1.8314099499060858e-14,
+    "mean": 0.0632192659185966,
+    "p95": 4.993572140420768e-14
+  },
+  "success_rate": {
+    "1mm_1deg": 0.990875,
+    "10mm_5deg": 0.99623
+  },
+  "joint_limit_violation_fraction": 0.0,
+  "coverage": {
+    "delta_rad": 0.1,
+    "median": 0.9964999999999999,
+    "mean": 0.9895349999999999,
+    "p95": 1.0
+  },
+  "method": "euler",
+  "steps": 64,
+  "nfe": 64,
+  "n_params": 2997335,
+  "device": "cuda",
+  "evaluation_seed": 0,
+  "n_redrawn_nonfinite": 0,
+  "sampling_seconds": 59.4688777999836,
+  "run": "fr3_6d_fmpe_e300_s0",
+  "refinement": {
+    "kind": "lm",
+    "iterations": 30,
+    "damping_start": 0.1,
+    "damping_down": 3.0,
+    "damping_up": 4.0,
+    "damping_range": [
+      0.0001,
+      10.0
+    ],
+    "accept": "only if the weighted error falls",
+    "frozen": "joints at a limit whose step points out of it",
+    "accepted_fraction": 0.24566,
+    "w_pos": 17.453292519943297,
+    "joints": "all 7",
+    "clamped": "before and after every step",
+    "dtype": "float64"
+  },
+  "refine_seconds": 9.5908621000126,
+  "n_abs_gt_10rad": 0
+}

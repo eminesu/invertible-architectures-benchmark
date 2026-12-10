@@ -1,0 +1,99 @@
+{
+  "benchmark": "fr3_5d",
+  "model": "fr3_5d_cfmpe_e300_s0_t2_width1-1-1-1-1-1-1_eulerx64_lm30_lam0.1",
+  "n_conditions": 1000,
+  "n_samples": 1000,
+  "n_gt_min": 1000,
+  "err_post": {
+    "mean": 0.00211606392975226,
+    "mean_clamped": 0.00211606392975226,
+    "median": 0.0010807561303365631,
+    "q1": 0.0004645649724417389,
+    "q3": 0.002241680576466905,
+    "max": 0.04863641709205266,
+    "n_finite": 1000
+  },
+  "err_post_biased": {
+    "mean": 0.007944896612084175,
+    "mean_clamped": 0.007944896612084175,
+    "median": 0.0069108908167633265,
+    "q1": 0.006297697469277053,
+    "q3": 0.008086327110182201,
+    "max": 0.054400543167134024,
+    "n_finite": 1000
+  },
+  "err_resim": {
+    "mean": 0.0002638134590393606,
+    "mean_clamped": 0.0002638134590393606,
+    "median": 2.1042320580753952e-05,
+    "q1": 1.9308112138312853e-31,
+    "q3": 0.00019960542967023025,
+    "max": 0.01032563894050407,
+    "n_finite": 1000
+  },
+  "resim_failed_fraction": 0.0,
+  "inference_seconds": 342.08122360002017,
+  "inference_ms_per_condition": 2.770003629848361e-05,
+  "clamp": 10.0,
+  "evaluation_scope": "full",
+  "gt_options": {},
+  "gt_sha256": "bf60146d296ef6541c2f33224b26f9c6bcebe5604c4e62ef4b207fa99b80ecc8",
+  "pos_err_mm": {
+    "median": 7.979727989493313e-14,
+    "mean": 0.025831295084565265,
+    "p95": 2.288783399261119e-13
+  },
+  "axis_err_deg": {
+    "median": 1.4223872947815228e-14,
+    "mean": 0.054268796410687034,
+    "p95": 4.80516449735716e-14
+  },
+  "success_rate": {
+    "1mm_1deg": 0.992769,
+    "10mm_5deg": 0.996809
+  },
+  "joint_limit_violation_fraction": 0.0,
+  "coverage": {
+    "delta_rad": 0.5,
+    "median": 0.983,
+    "mean": 0.9751389999999999,
+    "p95": 1.0
+  },
+  "method": "euler",
+  "steps": 64,
+  "nfe": 64,
+  "n_params": 2999319,
+  "device": "cuda",
+  "split": "test",
+  "evaluation_seed": 0,
+  "n_redrawn_nonfinite": 0,
+  "sampling_seconds": 297.680156300019,
+  "run": "fr3_5d_cfmpe_e300_s0",
+  "raw_check": {
+    "reference": "fr3_5d_fr3_5d_cfmpe_e300_s0_t2_width1-1-1-1-1-1-1_eulerx64",
+    "found": true,
+    "kind": "quick: raw samples not scored again",
+    "max_abs_diff_pos_median_per_pose_mm": 0.0,
+    "diff_success_1mm_1deg": 0.0
+  },
+  "refinement": {
+    "kind": "lm",
+    "iterations": 30,
+    "damping_start": 0.1,
+    "damping_down": 3.0,
+    "damping_up": 4.0,
+    "damping_range": [
+      0.0001,
+      10.0
+    ],
+    "accept": "only if the weighted error falls",
+    "frozen": "joints at a limit whose step points out of it",
+    "accepted_fraction": 0.2331106,
+    "w_pos": 17.453292519943297,
+    "joints": "1-6 (7 is the free roll)",
+    "clamped": "before and after every step",
+    "dtype": "float64"
+  },
+  "refine_seconds": 44.40106730000116,
+  "n_abs_gt_10rad": 0
+}

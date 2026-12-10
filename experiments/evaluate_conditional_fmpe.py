@@ -41,7 +41,7 @@ from experiments.fr3_fif_cfmpe_adapters import (
     PRIOR_SPECS, conditional_model_class, evaluation_prior_params, prior_tag,
 )
 from experiments.evaluate_fmpe import load_run as load_plain_run
-from experiments.evaluate_fmpe import redraw_nonfinite
+from experiments.evaluate_fmpe import count_abs_gt, latent_kwargs, latent_tag, redraw_nonfinite
 from metrics.evaluate import RESULTS_DIR, evaluate
 from models.fmpe import count_parameters, nfe
 
@@ -77,7 +77,10 @@ def score(sample_fn, problem, name, c, n_params, method, steps, device, *, split
     summary.update(method=method, steps=steps, nfe=nfe(method, steps), n_params=n_params,
                    device=device, split=split, **extra)
     if counter is not None:
-        summary['n_redrawn_nonfinite'] = counter['n']
+        if 'n' in counter:
+            summary['n_redrawn_nonfinite'] = counter['n']
+        if 'big' in counter:
+            summary['n_abs_gt_10rad'] = counter['big']
     (out_dir / f'{problem}_{name}.json').write_text(json.dumps(summary, indent=2), encoding='utf-8')
     return summary
 
@@ -99,9 +102,16 @@ def main(argv=None):
     p.add_argument('--out', type=Path, default=RESULTS_DIR)
     p.add_argument('--redraw-nonfinite', action='store_true', help='Replace diverged samples and record the count')
     p.add_argument('--plain-baseline', default=None, help='plain FMPE run to score against every prior setting')
+    p.add_argument('--latent-scale', type=float, default=1.0,
+                   help='multiply x(0) by this factor (Gaussian-tail setting); result name gets _ls<value>')
+    p.add_argument('--truncate-radius', type=float, default=None,
+                   help='redraw x(0) with |x(0)| > radius (Gaussian-tail setting); result name gets _tr<value>')
     args = p.parse_args(argv)
     if min(args.samples, args.gt_samples) < 2 or min(args.chunk, args.threads) < 1:
         p.error('Need at least two model/reference samples, and positive chunk/threads')
+    if not args.latent_scale > 0 or (args.truncate_radius is not None and not args.truncate_radius > 0):
+        p.error('--latent-scale and --truncate-radius must be positive')
+    latent = latent_kwargs(args.latent_scale, args.truncate_radius)
     torch.set_num_threads(args.threads)
 
     model, cfg = load_run(args.run, args.device)
@@ -130,29 +140,31 @@ def main(argv=None):
     for c in settings:
         tag = prior_tag(problem, c)
         for method, steps in solvers:
-            suffix = f'_{method}x{steps}' + ('_val' if args.split == 'val' else '')
+            suffix = (f'_{method}x{steps}' + latent_tag(args.latent_scale, args.truncate_radius)
+                      + ('_val' if args.split == 'val' else ''))
             options = dict(split=args.split, n_samples=args.samples, n_conditions=args.conditions,
                            out_dir=args.out, gt_options={'n_gt': args.gt_samples} if args.gt_samples != 1000 else None,
-                           evaluation_seed=args.seed, prior_params_evaluated=c)
+                           evaluation_seed=args.seed, prior_params_evaluated=c,
+                           latent_scale=args.latent_scale, truncate_radius=args.truncate_radius)
             if plain is not None:
                 torch.manual_seed(args.seed)
                 name = f'{Path(args.plain_baseline).name}_vs_{tag}{suffix}'
                 print(f'--- {name}: plain FMPE (benchmark prior) vs. the {tag} ground truth', flush=True)
-                counter = {'n': 0}
+                counter = {'big': 0, **({'n': 0} if args.redraw_nonfinite else {})}
                 bound_plain = SimpleNamespace(sample=lambda y, n, **kw: plain.sample(y, n, chunk=args.chunk, **kw))
-                sample = (redraw_nonfinite(bound_plain, steps, method, counter) if args.redraw_nonfinite
-                          else lambda y, n: plain.sample(y, n, steps=steps, method=method, chunk=args.chunk))
-                summaries.append(score(sample, problem, name, c, count_parameters(plain), method, steps,
-                                       args.device, counter=counter if args.redraw_nonfinite else None, **options))
+                sample = (redraw_nonfinite(bound_plain, steps, method, counter, **latent) if args.redraw_nonfinite
+                          else lambda y, n: plain.sample(y, n, steps=steps, method=method, chunk=args.chunk, **latent))
+                summaries.append(score(count_abs_gt(sample, counter), problem, name, c, count_parameters(plain),
+                                       method, steps, args.device, counter=counter, **options))
             torch.manual_seed(args.seed)
             name = f'{args.name or Path(args.run).name}_{tag}{suffix}'
             print(f'--- {name}: {nfe(method, steps)} NFE per sample', flush=True)
-            counter = {'n': 0}
+            counter = {'big': 0, **({'n': 0} if args.redraw_nonfinite else {})}
             bound = SimpleNamespace(sample=lambda y, n, **kw: model.sample(y, c, n, chunk=args.chunk, **kw))
-            sample = (redraw_nonfinite(bound, steps, method, counter) if args.redraw_nonfinite
-                      else lambda y, n: model.sample(y, c, n, steps=steps, method=method, chunk=args.chunk))
-            summaries.append(score(sample, problem, name, c, count_parameters(model), method, steps, args.device,
-                                   counter=counter if args.redraw_nonfinite else None,
+            sample = (redraw_nonfinite(bound, steps, method, counter, **latent) if args.redraw_nonfinite
+                      else lambda y, n: model.sample(y, c, n, steps=steps, method=method, chunk=args.chunk, **latent))
+            summaries.append(score(count_abs_gt(sample, counter), problem, name, c, count_parameters(model),
+                                   method, steps, args.device, counter=counter,
                                    family='CFMPE', prior_range=cfg['prior_range'],
                                    nominal_fraction=cfg.get('nominal_fraction', 0.0),
                                    training={key: cfg.get(key) for key in

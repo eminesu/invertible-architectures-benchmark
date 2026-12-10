@@ -1,0 +1,16 @@
+{
+  "run": "fr3_5d_fmpe_e300_s0_ft5e_lr1e-05",
+  "from_run": "fr3_5d_fmpe_e300_s0",
+  "kind": "fmpe",
+  "epochs": 5,
+  "lr": 1e-05,
+  "fill_epochs": 1,
+  "val_loss_logged_by_run": 4.51059627532959,
+  "val_loss_before": 4.51059627532959,
+  "val_loss_after": 4.5108819007873535,
+  "train_seconds": 117.57700967788696,
+  "fill_seconds": 20.542990684509277,
+  "data_seconds": 5.0178468227386475,
+  "device": "cuda",
+  "gpu": "NVIDIA GeForce GTX 1650 Ti"
+}

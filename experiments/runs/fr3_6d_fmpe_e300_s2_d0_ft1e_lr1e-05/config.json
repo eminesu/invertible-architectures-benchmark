@@ -1,0 +1,43 @@
+{
+  "problem": "fr3_6d",
+  "blocks": 6,
+  "hidden": null,
+  "param_budget": 3000000,
+  "activation": "silu",
+  "sigma_min": 0.0001,
+  "alpha": 1.0,
+  "n_train": 1000000,
+  "n_val": 20000,
+  "epochs": 300,
+  "batch_size": 1000,
+  "lr": 0.001,
+  "weight_decay": 1e-05,
+  "grad_clip": 10.0,
+  "seed": 2,
+  "data_seed": 0,
+  "device": "cuda",
+  "run_name": "fr3_6d_fmpe_e300_s2_d0_ft1e_lr1e-05",
+  "hidden_resolved": 496,
+  "n_params": 2997335,
+  "device_resolved": "cuda",
+  "torch": "2.14.1+cu126",
+  "data_sha256": {
+    "train": "ad55692ddf0900ca246a18fd332a36d0bd28158acbdcc18847e7e58ce7578829",
+    "val": "15f51f1bee0b66a8d6a7dd3bfab1feaf7a81c4d3b502488ff37ee464910e3608"
+  },
+  "run": "fr3_6d_fmpe_e300_s2_d0_ft1e_lr1e-05",
+  "gpu": "NVIDIA GeForce GTX 1650 Ti",
+  "finetune": {
+    "from_run": "fr3_6d_fmpe_e300_s2_d0",
+    "epochs": 1,
+    "lr": 1e-05,
+    "fill_epochs": 1,
+    "seed": 0,
+    "optimizer": "Adam",
+    "schedule": "1 epoch(s) at lr 0, then cosine from lr to 0",
+    "weight_decay": 1e-05,
+    "grad_clip": 10.0,
+    "batch_size": 1000,
+    "loss": "flow matching, as the run"
+  }
+}
