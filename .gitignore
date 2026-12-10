@@ -7,3 +7,5 @@ __pycache__/
 metrics/cache
 experiments/runs/fr3_6d_ikflow_paper/
 experiments/runs/fr3_6d_ikflow_paper/
+*.pt
+*.pt
